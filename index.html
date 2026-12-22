@@ -15,7 +15,7 @@ input,button{font:inherit;color:inherit;min-height:48px;border:1px solid var(--l
 button{cursor:pointer}#go{background:var(--ink);color:var(--bg);border:0;font-weight:700}#go:disabled{opacity:.5}
 :focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
 .j{border-top:1px solid var(--line);padding:12px 0}.j p{margin:0 0 8px}.s,footer{color:var(--soft);font-size:15px}.b{display:grid;gap:8px}a{color:inherit;font-weight:700}
-h2{margin-top:32px}.j{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}.j p:last-of-type{margin:0}
+h2{margin-top:32px}main{padding-top:22px}.j{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}.j p:last-of-type{margin:0}
 .t{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.z,.e{border-radius:6px;padding:1px 9px;font-weight:700}.z{background:#1f7a3d;color:#fff}.e{background:#f2c230;color:#111}
 .v{font-size:21px;font-weight:700;line-height:1.25;margin:0}.r{min-height:40px;font-size:15px;margin-top:10px}details{margin-top:24px}summary{cursor:pointer;font-weight:700;min-height:44px}
 footer{border-top:1px solid var(--line);margin-top:28px;padding-top:12px;font-size:14px}
@@ -29,7 +29,7 @@ footer{border-top:1px solid var(--line);margin-top:28px;padding-top:12px;font-si
 <main aria-live="polite"><h2 id="rt" class="v"></h2><p class="s" id="rs"></p><div id="res"></div></main>
 <details><summary>Comment ça marche ?</summary><p>Il faut un abonnement MAX JEUNE. Le site ne réserve pas : il te dit quels trains prendre.</p><p>1. Vérifie que tous les trains sont encore à 0 € sur SNCF Connect.<br>2. Réserve chaque train séparément, 6 au maximum.<br>3. Confirme chaque billet avant 17 h la veille, sinon il est annulé.</p><p>Si tu rates une correspondance, le train suivant n’est a priori pas garanti.</p></details>
 <footer><span id="maj"></span> Hors OUIGO. Données <a href="https://ressources.data.sncf.com/explore/dataset/tgvmax/">SNCF Voyageurs</a> (licence ODbL). Site indépendant, sans lien avec la SNCF.</footer>
-<script src="moteur.js?v=5"></script>
+<script src="moteur.js?v=6"></script>
 <script>
 {
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
@@ -38,6 +38,7 @@ const jour=s=>new Date(s+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',da
 const KEY='tz-derniere';let M;
 const say=(t,s='')=>{$('rt').textContent=t;$('rs').textContent=s};
 const BOOK='<p><a href="https://www.sncf-connect.com/" target="_blank" rel="noopener">Réserver sur SNCF Connect</a></p>';
+const OUIGO='<h2>À vérifier aussi : les OUIGO</h2><p class="s">Les OUIGO grande vitesse acceptent MAX JEUNE, mais leurs places ne sont pas publiées. Ce site ne les voit pas : cherche ton trajet sur SNCF Connect.</p>';
 let cartes=[];
 const jr=s=>new Date(s+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
 const nuits=(x,y)=>Math.round((Date.parse(y)-Date.parse(x))/864e5);
@@ -45,8 +46,8 @@ const arrivee=l=>{const d=new Date(l.date+'T12:00');d.setDate(d.getDate()+Math.f
 function carte(j){
   const z=j[j.length-1],fin=arrivee(z),n=nuits(j[0].date,fin),m=z.t1-j[0].t0;
   const pay=j.filter(l=>l.payant),nc=cartes.push(j)-1;
-  return `<div class="j"><p class="t"><span class="${pay.length?'e':'z'}">${pay.length?'1 billet à payer':'0 €'}</span><span><b>${j.length>1?j.length+' trains':'Direct'}</b>, ${m<1440?Math.floor(m/60)+' h '+p2(m%60):Math.floor(m/1440)+' j '+Math.floor(m%1440/60)+' h'}${n?`, arrivée ${jr(fin)} à ${h(z.arr)}`:''}</span></p>${j.map((l,i)=>{const p=j[i-1],w=p&&l.t0-p.t1,q=p&&nuits(arrivee(p),l.date);
-  return (p&&q?`<p class="s">${q} nuit${q>1?'s':''} à ${E(M.nom(l.o))}, logement à prévoir</p>`:'')+`<p>${i===0||l.date!==p.date?`<b>${jour(l.date)}</b><br>`:''}<b>${h(l.dep)}</b> ${E(M.nom(l.o))} → <b>${h(l.arr)}</b> ${E(M.nom(l.d))}<br><span class="s">${l.payant?"<b>À payer</b>, ":""}Train ${E(l.num)}${p&&!q?(l.num===p.num&&l.date===p.date?', tu restes dans le même train':`, ${Math.floor(w/60)} h ${p2(w%60)} pour changer`+(M.nom(l.o)==='Paris'?' (vérifie la gare, métro payant)':'')):''}</span></p>`}).join('')}<button type="button" class="r" data-r="${nc}">Me rappeler de confirmer</button></div>`}
+  return `<div class="j"><p class="t"><span class="${pay.length?'e':'z'}">${pay.length?pay.length+(pay.length>1?' billets':' billet')+' à payer':'0 €'}</span><span><b>${j.length>1?j.length+' trains':'Direct'}</b>, ${m<1440?Math.floor(m/60)+' h '+p2(m%60):Math.floor(m/1440)+' j '+Math.floor(m%1440/60)+' h'}${n?`, arrivée ${jr(fin)} à ${h(z.arr)}`:''}</span></p>${j.map((l,i)=>{const p=j[i-1],w=p&&l.t0-p.t1,q=p&&nuits(arrivee(p),l.date);
+  return (p&&q?`<p class="s">${q} nuit${q>1?'s':''} à ${E(M.nom(l.o))}, logement à prévoir</p>`:'')+`<p>${i===0||l.date!==p.date?`<b>${jour(l.date)}</b><br>`:''}<b>${h(l.dep)}</b> ${E(M.nom(l.o))} → <b>${h(l.arr)}</b> ${E(M.nom(l.d))}<br><span class="s">${l.payant?"<b>À payer</b>, ":""}Train ${E(l.num)}${p&&!q?(l.num===p.num&&l.date===p.date?', tu restes dans le même train':`, ${Math.floor(w/60)} h ${p2(w%60)} pour changer`+(M.nom(l.o)==='Paris'?' (vérifie la gare, métro payant)':'')):''}</span></p>`}).join('')}${pay.length<j.length?`<button type="button" class="r" data-r="${nc}">Me rappeler de confirmer</button>`:''}</div>`}
 const liste=js=>js.slice(0,15).map(carte).join('');
 function go(){
   const q={from:$('from').value.trim(),to:$('to').value.trim(),date:$('date').value};if(!M||!q.from||!q.date)return;
@@ -66,15 +67,17 @@ function go(){
   const etapes=s.length&&!memeJour?['Gratuit, avec étape',rapide?'Pars le jour choisi et arrive le lendemain au plus tard.':'C’est le trajet gratuit qui arrive le plus tôt.',liste(s.slice(0,rapide?2:1))]:null;
   if(etapes&&rapide)parts.push(etapes);
   if(pres.length)parts.push(['Gratuit, avec une gare proche','Il reste un petit trajet à faire par tes moyens.',liste(pres)]);
-  if(un.length)parts.push(['Le jour choisi, un seul billet à payer','Le reste est à 0 €. Le prix du billet payant est à voir sur SNCF Connect, avec -30 % grâce à MAX JEUNE sur les TGV INOUI et Intercités.',liste(un.length>1?[un[0],un[un.length-1]]:un)]);
+  const PRIX='Prix à voir sur SNCF Connect, avec -30 % grâce à MAX JEUNE sur les TGV INOUI et Intercités.',mixte=un.filter(c=>c.length>1);
+  if(mixte.length)parts.push(['Le jour choisi, un seul billet à payer','Le reste est à 0 €. '+PRIX,liste(mixte.length>1?[mixte[0],mixte[mixte.length-1]]:mixte)]);
+  else if(!pres.length&&!(etapes&&rapide)){const r=un.length?un.slice(-1):M.rapide(a,b,q.date);if(r.length)parts.push(['Le jour choisi, en payant',PRIX+' Les TER ne sont pas dans ces données.',liste(r)])}
   if(jours.length){const d=jours[0];parts.push(['Gratuit, à une autre date',`La plus proche : ${jour(d)}.`,liste(M.trajets(a,b,d).slice(0,2))+(jours.length>1?`<p>Autres dates gratuites :</p><div class="b">${jours.slice(1).map(x=>`<button type="button" data-d="${x}">${jour(x)}</button>`).join('')}</div>`:'')])}
   if(etapes&&!rapide)parts.push(etapes);
   if(!parts.length){
     const tr=M.troncons(a,b,q.date);
     say('Aucune solution pour l’instant','Toutes les combinaisons jusqu’à 6 trains ont été testées, sur tous les jours ouverts. Les places changent chaque matin : réessaie demain.');
-    $('res').innerHTML=tr.length?`<h2>Tronçons gratuits ce jour-là</h2><p class="s">Le reste du trajet est à payer.</p>${BOOK}${liste(tr)}`:'';return}
+    $('res').innerHTML=(tr.length?`<h2>Tronçons gratuits ce jour-là</h2><p class="s">Le reste du trajet est à payer.</p>${BOOK}${liste(tr)}`:'')+OUIGO;return}
   say(`Pas de trajet gratuit le ${jour(q.date)}`,`Voici ${parts.length>1?parts.length+' solutions, de la plus proche à la plus éloignée de ta demande':'la solution trouvée'}.`);
-  $('res').innerHTML=BOOK+parts.map(([t,d,c],i)=>`<h2>${parts.length>1?i+1+'. ':''}${t}</h2><p class="s">${d}</p>${c}`).join('');
+  $('res').innerHTML=BOOK+parts.map(([t,d,c],i)=>`<h2>${parts.length>1?i+1+'. ':''}${t}</h2><p class="s">${d}</p>${c}`).join('')+OUIGO;
 }
 // Fichier d’agenda : un rappel la veille de chaque train à 0 €, à 15 h.
 function rappel(j){
