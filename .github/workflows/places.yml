@@ -1,6 +1,6 @@
 name: Mise à jour des places
 on:
-  schedule:
+  schedule: # heure UTC ; le relevé SNCF paraît vers 5 h 25 UTC
     - cron: "41 5 * * *"
     - cron: "41 7 * * *"
   workflow_dispatch:
@@ -13,17 +13,24 @@ concurrency: places
 jobs:
   maj:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/maj.py "$RUNNER_TEMP/places.json" "$RUNNER_TEMP/horaires.json"
-      # La branche "data" ne garde que le dernier relevé.
-      - run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan data
-          git rm -rfq .
-          cp "$RUNNER_TEMP/places.json" "$RUNNER_TEMP/horaires.json" .
-          git add places.json horaires.json
-          git commit -qm "Places du $(date -u +%F)"
-          git push -f origin data
+      - name: Récupère l'historique des places
+        run: |
+          mkdir -p "$RUNNER_TEMP/historique"
+          git fetch -q --depth 1 origin historique
+          git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/historique"
+      - name: Relevé du jour
+        run: python3 scripts/maj.py "$RUNNER_TEMP/data" "$RUNNER_TEMP/historique"
+      # Les branches "data" et "historique" ne gardent que leur dernier état (un seul commit).
+      - name: Publie les données
+        run: |
+          publie() {
+            export GIT_INDEX_FILE="$RUNNER_TEMP/index-$1"
+            git --work-tree="$2" add -A .
+            commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$(git write-tree)" -m "$1 du $(date -u +%F)")
+            git push -qf origin "$commit:refs/heads/$1"
+          }
+          publie data "$RUNNER_TEMP/data"
+          publie historique "$RUNNER_TEMP/historique"
