@@ -16,14 +16,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/maj.py "$RUNNER_TEMP/places.json"
+      - run: python3 scripts/maj.py "$RUNNER_TEMP/places.json" "$RUNNER_TEMP/horaires.json"
       # La branche "data" ne garde que le dernier relevé.
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan data
           git rm -rfq .
-          cp "$RUNNER_TEMP/places.json" places.json
-          git add places.json
+          cp "$RUNNER_TEMP/places.json" "$RUNNER_TEMP/horaires.json" .
+          git add places.json horaires.json
           git commit -qm "Places du $(date -u +%F)"
           git push -f origin data

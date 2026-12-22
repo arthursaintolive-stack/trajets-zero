@@ -15,6 +15,9 @@ input,button{font:inherit;color:inherit;min-height:48px;border:1px solid var(--l
 button{cursor:pointer}#go{background:var(--ink);color:var(--bg);border:0;font-weight:700}#go:disabled{opacity:.5}
 :focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
 .j{border-top:1px solid var(--line);padding:12px 0}.j p{margin:0 0 8px}.s,footer{color:var(--soft);font-size:15px}.b{display:grid;gap:8px}a{color:inherit;font-weight:700}
+h2{margin-top:32px}.j{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}.j p:last-of-type{margin:0}
+.t{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.z,.e{border-radius:6px;padding:1px 9px;font-weight:700}.z{background:#1f7a3d;color:#fff}.e{background:#f2c230;color:#111}
+.v{font-size:21px;font-weight:700;line-height:1.25;margin:0}.r{min-height:40px;font-size:15px;margin-top:10px}details{margin-top:24px}summary{cursor:pointer;font-weight:700;min-height:44px}
 footer{border-top:1px solid var(--line);margin-top:28px;padding-top:12px;font-size:14px}
 </style></head><body>
 <h1>Trajets à 0 €</h1>
@@ -23,9 +26,10 @@ footer{border-top:1px solid var(--line);margin-top:28px;padding-top:12px;font-si
 <label>Arrivée (vide = partout)<input id="to" list="villes"></label>
 <label>Date<input id="date" type="date" required></label>
 <button id="go">Chercher</button><datalist id="villes"></datalist></form>
-<main aria-live="polite"><h2 id="rt"></h2><p class="s" id="rs"></p><div id="res"></div></main>
+<main aria-live="polite"><h2 id="rt" class="v"></h2><p class="s" id="rs"></p><div id="res"></div></main>
+<details><summary>Comment ça marche ?</summary><p>Il faut un abonnement MAX JEUNE. Le site ne réserve pas : il te dit quels trains prendre.</p><p>1. Vérifie que tous les trains sont encore à 0 € sur SNCF Connect.<br>2. Réserve chaque train séparément, 6 au maximum.<br>3. Confirme chaque billet avant 17 h la veille, sinon il est annulé.</p><p>Si tu rates une correspondance, le train suivant n’est a priori pas garanti.</p></details>
 <footer><span id="maj"></span> Hors OUIGO. Données <a href="https://ressources.data.sncf.com/explore/dataset/tgvmax/">SNCF Voyageurs</a> (licence ODbL). Site indépendant, sans lien avec la SNCF.</footer>
-<script src="moteur.js?v=4"></script>
+<script src="moteur.js?v=5"></script>
 <script>
 {
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
@@ -33,44 +37,55 @@ const p2=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+p2(d.getMonth()
 const jour=s=>new Date(s+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),h=m=>p2(Math.floor(m/60)%24)+':'+p2(m%60);
 const KEY='tz-derniere';let M;
 const say=(t,s='')=>{$('rt').textContent=t;$('rs').textContent=s};
-const BOOK='<p><a href="https://www.sncf-connect.com/" target="_blank" rel="noopener">Réserver sur SNCF Connect</a></p><p class="s">Une réservation par train. Confirme chaque billet avant 17 h la veille, sinon il est annulé.</p>';
+const BOOK='<p><a href="https://www.sncf-connect.com/" target="_blank" rel="noopener">Réserver sur SNCF Connect</a></p>';
+let cartes=[];
 const jr=s=>new Date(s+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
 const nuits=(x,y)=>Math.round((Date.parse(y)-Date.parse(x))/864e5);
 const arrivee=l=>{const d=new Date(l.date+'T12:00');d.setDate(d.getDate()+Math.floor(l.arr/1440));return iso(d)};
 function carte(j){
   const z=j[j.length-1],fin=arrivee(z),n=nuits(j[0].date,fin),m=z.t1-j[0].t0;
-  return `<div class="j"><p><b>${j.length>1?j.length+' trains':'Direct'}</b>, ${m<1440?Math.floor(m/60)+' h '+p2(m%60):Math.floor(m/1440)+' j '+Math.floor(m%1440/60)+' h'}${n?`, arrivée ${jr(fin)} à ${h(z.arr)}`:''}</p>${j.map((l,i)=>{const p=j[i-1],w=p&&l.t0-p.t1,q=p&&nuits(arrivee(p),l.date);
-  return (p&&q?`<p class="s">${q} nuit${q>1?'s':''} à ${E(M.nom(l.o))}, logement à prévoir</p>`:'')+`<p>${i===0||l.date!==p.date?`<b>${jour(l.date)}</b><br>`:''}<b>${h(l.dep)}</b> ${E(M.nom(l.o))} → <b>${h(l.arr)}</b> ${E(M.nom(l.d))}<br><span class="s">Train ${E(l.num)}${p&&!q?(l.num===p.num&&l.date===p.date?', tu restes dans le même train':`, ${Math.floor(w/60)} h ${p2(w%60)} pour changer`+(M.nom(l.o)==='Paris'?' (vérifie la gare, métro payant)':'')):''}</span></p>`}).join('')}</div>`}
+  const pay=j.filter(l=>l.payant),nc=cartes.push(j)-1;
+  return `<div class="j"><p class="t"><span class="${pay.length?'e':'z'}">${pay.length?'1 billet à payer':'0 €'}</span><span><b>${j.length>1?j.length+' trains':'Direct'}</b>, ${m<1440?Math.floor(m/60)+' h '+p2(m%60):Math.floor(m/1440)+' j '+Math.floor(m%1440/60)+' h'}${n?`, arrivée ${jr(fin)} à ${h(z.arr)}`:''}</span></p>${j.map((l,i)=>{const p=j[i-1],w=p&&l.t0-p.t1,q=p&&nuits(arrivee(p),l.date);
+  return (p&&q?`<p class="s">${q} nuit${q>1?'s':''} à ${E(M.nom(l.o))}, logement à prévoir</p>`:'')+`<p>${i===0||l.date!==p.date?`<b>${jour(l.date)}</b><br>`:''}<b>${h(l.dep)}</b> ${E(M.nom(l.o))} → <b>${h(l.arr)}</b> ${E(M.nom(l.d))}<br><span class="s">${l.payant?"<b>À payer</b>, ":""}Train ${E(l.num)}${p&&!q?(l.num===p.num&&l.date===p.date?', tu restes dans le même train':`, ${Math.floor(w/60)} h ${p2(w%60)} pour changer`+(M.nom(l.o)==='Paris'?' (vérifie la gare, métro payant)':'')):''}</span></p>`}).join('')}<button type="button" class="r" data-r="${nc}">Me rappeler de confirmer</button></div>`}
 const liste=js=>js.slice(0,15).map(carte).join('');
 function go(){
   const q={from:$('from').value.trim(),to:$('to').value.trim(),date:$('date').value};if(!M||!q.from||!q.date)return;
   try{localStorage.setItem(KEY,JSON.stringify(q))}catch{}
-  $('res').innerHTML='';
+  $('res').innerHTML='';cartes=[];
   const a=M.gares(q.from),b=q.to?M.gares(q.to):null;
   if(!a.length||b&&!b.length)return say('Ville introuvable','Choisis une ville dans la liste. Seules les gares desservies par MAX y figurent.');
   if(!b){const v=M.partout(a,q.date);say(v.length?`${v.length} villes à 0 €`:'Rien à 0 € ce jour-là',jour(q.date));
     $('res').innerHTML=`<div class="b">${v.map(n=>`<button type="button" data-to="${E(n)}">${E(n)}</button>`).join('')}</div>`;return}
-  const js=M.trajets(a,b,q.date);
-  if(js.length){say(`${js.length} trajet${js.length>1?'s':''} à 0 €`,jour(q.date));$('res').innerHTML=BOOK+liste(js);return}
-  const s=M.solution(a,b,q.date),jours=M.jours(a,b,q.date);
-  // Une gare voisine n'est proposée que si elle permet d'arriver plus tôt.
-  const fin=s.length?Math.min(...s.map(c=>c[c.length-1].t1)):Infinity;
-  const pres=M.proches(a,b,q.date).filter(c=>c[c.length-1].t1<fin).slice(0,2);
-  const autres=(jours.length?`<h2>Dans la journée, à une autre date</h2><div class="b">${jours.map(d=>`<button type="button" data-d="${d}">${jour(d)}</button>`).join('')}</div>`:'')
-    +(pres.length?`<h2>Avec une gare proche</h2>${s.length?'':BOOK}${liste(pres)}`:'');
-  // Si la solution prend plus de deux jours, on montre aussi les tronçons gratuits du jour choisi.
-  const long=!s.length||fin-Date.parse(q.date)/6e4>2*1440,tr=long?M.troncons(a,b,q.date):[];
-  const partie=tr.length?`<h2>Le jour choisi, une partie seulement à 0 €</h2><p class="s">Le reste est payant.</p>${s.length||pres.length?'':BOOK}${liste(tr)}`:'';
-  if(s.length){
-    say('Solution à 0 € trouvée',s[0][0].date===q.date?'Pas de trajet dans la journée. Voici les combinaisons qui arrivent le plus tôt.':`Rien d’utile au départ du ${jour(q.date)}. Voici ce qui arrive le plus tôt.`);
-    $('res').innerHTML=BOOK+liste(s.slice(0,3))+autres+partie;return}
-  say('Aucune solution à 0 €','Toutes les combinaisons jusqu’à 6 trains ont été testées, sur tous les jours ouverts à la réservation. Les places changent chaque matin.');
-  $('res').innerHTML=autres+partie;
+  const js=M.trajets(a,b,q.date),V=`${E(q.from)} → ${E(q.to)}`;
+  if(js.length){say(`Oui, c’est gratuit le ${jour(q.date)}`,`${js.length} trajet${js.length>1?'s':''} à 0 €.`);$('res').innerHTML=BOOK+liste(js);return}
+  // Rien ce jour-là : on classe les solutions, de la plus proche de la demande à la plus éloignée.
+  const jours=M.jours(a,b,q.date),s=M.solution(a,b,q.date),un=M.presque(a,b,q.date),t0=Date.parse(q.date)/6e4;
+  const fin=s.length?Math.min(...s.map(c=>c[c.length-1].t1)):Infinity,rapide=fin<t0+2*1440;
+  const pres=M.proches(a,b,q.date).filter(c=>c[c.length-1].t1<Math.min(fin,t0+2*1440)).slice(0,1);
+  const parts=[],memeJour=s.length&&jours.includes(s[0][0].date)&&s[0].length&&Math.floor((s[0][s[0].length-1].t1-1)/1440)===Math.floor(s[0][0].t0/1440);
+  const etapes=s.length&&!memeJour?['Gratuit, avec étape',rapide?'Pars le jour choisi et arrive le lendemain au plus tard.':'C’est le trajet gratuit qui arrive le plus tôt.',liste(s.slice(0,rapide?2:1))]:null;
+  if(etapes&&rapide)parts.push(etapes);
+  if(pres.length)parts.push(['Gratuit, avec une gare proche','Il reste un petit trajet à faire par tes moyens.',liste(pres)]);
+  if(un.length)parts.push(['Le jour choisi, un seul billet à payer','Le reste est à 0 €. Le prix du billet payant est à voir sur SNCF Connect, avec -30 % grâce à MAX JEUNE sur les TGV INOUI et Intercités.',liste(un.length>1?[un[0],un[un.length-1]]:un)]);
+  if(jours.length){const d=jours[0];parts.push(['Gratuit, à une autre date',`La plus proche : ${jour(d)}.`,liste(M.trajets(a,b,d).slice(0,2))+(jours.length>1?`<p>Autres dates gratuites :</p><div class="b">${jours.slice(1).map(x=>`<button type="button" data-d="${x}">${jour(x)}</button>`).join('')}</div>`:'')])}
+  if(etapes&&!rapide)parts.push(etapes);
+  if(!parts.length){
+    const tr=M.troncons(a,b,q.date);
+    say('Aucune solution pour l’instant','Toutes les combinaisons jusqu’à 6 trains ont été testées, sur tous les jours ouverts. Les places changent chaque matin : réessaie demain.');
+    $('res').innerHTML=tr.length?`<h2>Tronçons gratuits ce jour-là</h2><p class="s">Le reste du trajet est à payer.</p>${BOOK}${liste(tr)}`:'';return}
+  say(`Pas de trajet gratuit le ${jour(q.date)}`,`Voici ${parts.length>1?parts.length+' solutions, de la plus proche à la plus éloignée de ta demande':'la solution trouvée'}.`);
+  $('res').innerHTML=BOOK+parts.map(([t,d,c],i)=>`<h2>${parts.length>1?i+1+'. ':''}${t}</h2><p class="s">${d}</p>${c}`).join('');
+}
+// Fichier d’agenda : un rappel la veille de chaque train à 0 €, à 15 h.
+function rappel(j){
+  const z=s=>s.replace(/-/g,''),ev=j.filter(l=>!l.payant).map((l,i)=>{const d=new Date(l.date+'T12:00');d.setDate(d.getDate()-1);
+    return ['BEGIN:VEVENT',`UID:${l.date}-${l.num}-${i}@trajets-zero`,`DTSTAMP:${z(iso(new Date()))}T000000Z`,`DTSTART:${z(iso(d))}T150000`,`DTEND:${z(iso(d))}T151500`,`SUMMARY:Confirmer le train ${l.num} avant 17 h`,`DESCRIPTION:${M.nom(l.o)} ${h(l.dep)} - ${M.nom(l.d)} ${h(l.arr)}. Sans confirmation MAX\\, le billet est annulé.`,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Confirmer le billet MAX','TRIGGER:PT0M','END:VALARM','END:VEVENT'].join('\r\n')});
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//trajets-zero//FR',...ev,'END:VCALENDAR'].join('\r\n')],{type:'text/calendar'}));a.download='rappel-max.ics';document.body.append(a);a.click();a.remove();
 }
 // Laisse l’écran afficher « Recherche… » avant le calcul.
 function lance(){if(!M)return;$('res').innerHTML='';say('Recherche…');$('go').disabled=true;setTimeout(()=>{try{go()}finally{$('go').disabled=false}},30)}
 $('f').addEventListener('submit',e=>{e.preventDefault();lance()});
-document.addEventListener('click',e=>{const t=e.target.closest('button')?.dataset;if(!t)return;if(t.d)$('date').value=t.d;else if(t.to)$('to').value=t.to;else return;lance();scrollTo(0,0)});
+document.addEventListener('click',e=>{const t=e.target.closest('button')?.dataset;if(!t)return;if(t.r!=null)return rappel(cartes[t.r]);if(t.d)$('date').value=t.d;else if(t.to)$('to').value=t.to;else return;lance();scrollTo(0,0)});
 (async()=>{
   $('date').min=plus(0);$('date').max=plus(30);
   let l;try{l=JSON.parse(localStorage.getItem(KEY))}catch{}
@@ -83,7 +98,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('button')?.datase
   catch{return say('Places indisponibles','Recharge la page dans quelques minutes.')}
   $('villes').innerHTML=M.villes.map(v=>`<option value="${E(v)}">`).join('');
   $('maj').textContent='Données récupérées le '+new Date(M.maj).toLocaleString('fr-FR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+'.';
-  go();
+  lance();
+  // Horaires de tous les trains (plus lourds) : chargés ensuite, pour la recherche à un seul billet payant.
+  try{const y=await fetch(src.replace('places.json','horaires.json'),{cache:'no-cache'});if(y.ok){M.ajoute(await y.json());lance()}}catch{}
 })();
 }
 </script></body></html>

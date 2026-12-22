@@ -72,8 +72,9 @@ function Moteur(data) {
   const tousTrains = [...departs.values()].flat().sort((x, y) => x.t0 - y.t0);
   for (const l of tousTrains) l.id = l.date + '|' + l.num;
   const debut = t => { let i = 0, j = tousTrains.length; while (i < j) { const m = (i + j) >> 1; tousTrains[m].t0 < t ? i = m + 1 : j = m; } return i; };
+  const chaine = e => { const r = []; for (; e; e = e.p) r.unshift(e.l); return r; };
   // Balaye les trains à partir des départs donnés (Set de trains). S'arrête à la date butoir.
-  function balaye(depart, t0, cible, origines, butoir) {
+  function balaye(depart, t0, cible, origines, butoir, sortie) {
     const G = cles.length, tot = [], arr = [], assis = [];
     for (let k = 0; k <= PLAFOND; k++) { tot.push([]); arr.push(new Float64Array(G).fill(Infinity)); assis.push(new Map()); }
     const pose = (k, e) => {
@@ -83,7 +84,7 @@ function Moteur(data) {
       for (let n = k; n <= PLAFOND && arr[n][l.d] > l.t1; n++) { arr[n][l.d] = l.t1; tot[n][l.d] = e; }
       return true;
     };
-    const chaine = e => { const r = []; for (; e; e = e.p) r.unshift(e.l); return r; };
+    if (sortie) { sortie.tot = tot; sortie.assis = assis; }
     const trouve = [];
     for (let i = debut(t0); i < tousTrains.length && tousTrains[i].t0 <= butoir; i++) {
       const l = tousTrains[i];
@@ -107,6 +108,52 @@ function Moteur(data) {
     const tot = Math.min(...r.map(c => c[c.length - 1].t1)), butoir = tot + (tot - min > 3 * DAY ? 0 : DAY), tous = [];
     for (const l of dep) if (l.t0 < butoir) tous.push(...balaye(new Set([l]), l.t0, cible, origines, butoir));
     return meilleurs(tous.filter(c => c[c.length - 1].t1 <= butoir));
+  }
+  // Un seul billet payant, le reste à 0 € : on essaie chaque train payant du jour, du plus court au plus long.
+  let grille = null;
+  const ajoute = h => { grille = h; };
+  function presque(a, b, date) {
+    if (!grille) return [];
+    const jour = jourNum(date) * DAY, min = Math.max(jour, maintenantT()), fin = jour + 2 * DAY;
+    const cible = new Set(b), origines = new Set(a), avant = {};
+    balaye(new Set(a.flatMap(g => de(date, g))), min, new Set(), origines, fin, avant);
+    const libre = new Set([date, demain(date)].flatMap(d => noms.flatMap((_, g) => de(d, g).map(l => l.id + '|' + l.o + '|' + l.d))));
+    const payants = [];
+    for (const d of [date, demain(date)]) {
+      const i = grille.dates.indexOf(d), t = jourNum(d) * DAY;
+      if (i < 0) continue;
+      for (const [num, o, x, dep, arr, bits] of grille.trains) {
+        if (!(Math.floor(bits / 2 ** i) % 2) || origines.has(x) || t + dep < min) continue;
+        const l = { date: d, num, o, d: x, dep, arr, t0: t + dep, t1: t + arr, id: d + '|' + num, payant: true };
+        if (!libre.has(l.id + '|' + o + '|' + x)) payants.push(l);
+      }
+    }
+    const direct = Math.min(Infinity, ...payants.filter(l => origines.has(l.o) && cible.has(l.d)).map(l => l.t1 - l.t0));
+    payants.sort((x, y) => (x.t1 - x.t0) - (y.t1 - y.t0) || x.t0 - y.t0);
+    const echec = new Map(), ok = [];
+    for (const l of payants) {
+      if (l.t1 - l.t0 > direct || ok.length >= 60) break;
+      let debutCh = null;
+      if (origines.has(l.o)) { if (l.date !== date) continue; debutCh = []; }
+      else for (let k = 1; k < PLAFOND && !debutCh; k++) {
+        const v = avant.tot[k][l.o], e = v && v.l.t1 + marge(v.l, l) <= l.t0 ? v : avant.assis[k].get(l.id + '|' + l.o);
+        if (e && e.l.t1 <= l.t0) debutCh = chaine(e);
+      }
+      if (!debutCh) continue;
+      if (cible.has(l.d)) { ok.push([...debutCh, l]); continue; }
+      if (l.t1 >= (echec.get(l.d) ?? Infinity)) continue;
+      const dep = new Set([date, demain(date)].flatMap(d => de(d, l.d)).filter(x => l.t1 + marge(l, x) <= x.t0));
+      const r = dep.size ? balaye(dep, l.t1, cible, origines, fin) : [];
+      if (!r.length) { echec.set(l.d, l.t1); continue; }
+      const c = [...debutCh, l, ...r[r.length - 1]];
+      if (c.length <= PLAFOND) ok.push(c);
+    }
+    // On garde les compromis utiles : moins de train payant, ou trajet total plus court.
+    const paye = c => c.reduce((s, l) => s + (l.payant ? l.t1 - l.t0 : 0), 0), duree = c => c[c.length - 1].t1 - c[0].t0;
+    ok.sort((x, y) => paye(x) - paye(y) || duree(x) - duree(y));
+    const garde = [];
+    for (const c of ok) if (!garde.length || duree(c) < duree(garde[garde.length - 1]) - 30) garde.push(c);
+    return garde;
   }
   const maintenantT = () => { const n = new Date(); return Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 6e4) + n.getHours() * 60 + n.getMinutes(); };
 
@@ -134,6 +181,6 @@ function Moteur(data) {
     }
     return r.slice(0, 4);
   }
-  return { maj: data.maj, villes: [...new Set(noms)].sort((x, y) => x.localeCompare(y, 'fr')), nom: i => noms[i], gares, trajets, solution, proches, partout, voisines, jours, troncons };
+  return { maj: data.maj, villes: [...new Set(noms)].sort((x, y) => x.localeCompare(y, 'fr')), nom: i => noms[i], gares, trajets, ajoute, presque, solution, proches, partout, voisines, jours, troncons };
 }
 if (typeof module !== 'undefined') module.exports = Moteur;

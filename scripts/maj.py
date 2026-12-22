@@ -1,6 +1,7 @@
 """Télécharge les places MAX (open data SNCF) et écrit un fichier compact pour le site.
 
-Usage : python3 scripts/maj.py sortie.json [fichier_local.csv]
+Usage : python3 scripts/maj.py places.json horaires.json [fichier_local.csv]
+places.json : trains à 0 €. horaires.json : tous les trains, même sans place MAX.
 """
 import csv, datetime, io, json, sys, urllib.request
 from collections import Counter
@@ -23,8 +24,8 @@ def lignes(source):
             yield from csv.DictReader(io.TextIOWrapper(r, encoding="utf-8-sig", newline=""), delimiter=";")
 
 
-def main(sortie, source=None):
-    gares, trains, voisins, total = {}, [], {}, Counter()
+def main(sortie, horaires, source=None):
+    gares, trains, voisins, total, grille = {}, [], {}, Counter(), {}
     num = lambda g: gares.setdefault(g.strip().upper(), len(gares))
     for l in lignes(source):
         total["lignes"] += 1
@@ -36,6 +37,7 @@ def main(sortie, source=None):
             for a, b in ((o, d), (d, o)):
                 v = voisins.setdefault(a, {})
                 v[b] = min(v.get(b, 99), arr - dep)
+        grille.setdefault((str(l["train_no"]), o, d, dep, arr), set()).add(l["date"][:10])
         if l["od_happy_card"].strip().upper() == "OUI":
             trains.append([l["date"][:10], str(l["train_no"]), o, d, dep, arr])
     if total["lignes"] < 1000 and not source:
@@ -48,7 +50,12 @@ def main(sortie, source=None):
         "voisins": {a: sorted(v, key=v.get)[:4] for a, v in voisins.items()},
         "trains": trains,
     }, open(sortie, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
-    print(total["lignes"], "lignes lues,", len(trains), "places ouvertes,", len(gares), "gares")
+    # Chaque horaire garde la liste de ses jours sous forme de bits (bit i = i-ème date).
+    dates = sorted({d for j in grille.values() for d in j})
+    rang = {d: i for i, d in enumerate(dates)}
+    json.dump({"dates": dates, "trains": [[*k, sum(1 << rang[d] for d in j)] for k, j in grille.items()]},
+              open(horaires, "w", encoding="utf-8"), separators=(",", ":"))
+    print(len(grille), "horaires,", total["lignes"], "lignes lues,", len(trains), "places ouvertes,", len(gares), "gares")
 
 
 if __name__ == "__main__":
