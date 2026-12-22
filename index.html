@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>Trajets à zéro</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Trouve des trains à 0 € avec MAX JEUNE, correspondances comprises.">
+<meta name="apple-mobile-web-app-title" content="Trajets 0 €">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#111,#eee);--soft:light-dark(#595959,#aaa);--line:light-dark(#ccc,#444)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0 auto;max-width:560px;padding:20px 16px 40px;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 14px}h2{font-size:19px;margin:24px 0 6px}p{margin:6px 0}
+form{display:grid;gap:10px}label{display:grid;gap:3px;font-size:15px}
+input,button{font:inherit;color:inherit;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px;width:100%}
+button{cursor:pointer}#go{background:var(--ink);color:var(--bg);border:0;font-weight:700}#go:disabled{opacity:.5}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+.j{border-top:1px solid var(--line);padding:12px 0}.j p{margin:0 0 8px}.s,footer{color:var(--soft);font-size:15px}.b{display:grid;gap:8px}a{color:inherit;font-weight:700}
+footer{border-top:1px solid var(--line);margin-top:28px;padding-top:12px;font-size:14px}
+</style></head><body>
+<h1>Trajets à 0 €</h1>
+<form id="f" autocomplete="off">
+<label>Départ<input id="from" list="villes" required></label>
+<label>Arrivée (vide = partout)<input id="to" list="villes"></label>
+<label>Date<input id="date" type="date" required></label>
+<button id="go">Chercher</button><datalist id="villes"></datalist></form>
+<main aria-live="polite"><h2 id="rt"></h2><p class="s" id="rs"></p><div id="res"></div></main>
+<footer><span id="maj"></span> Hors OUIGO. Données <a href="https://ressources.data.sncf.com/explore/dataset/tgvmax/">SNCF Voyageurs</a> (licence ODbL). Site indépendant, sans lien avec la SNCF.</footer>
+<script src="moteur.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const p2=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()),plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
+const jour=s=>new Date(s+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),h=m=>p2(Math.floor(m/60)%24)+':'+p2(m%60);
+const KEY='tz-derniere';let M;
+const say=(t,s='')=>{$('rt').textContent=t;$('rs').textContent=s};
+const BOOK='<p><a href="https://www.sncf-connect.com/" target="_blank" rel="noopener">Réserver sur SNCF Connect</a></p><p class="s">Une réservation par train. Confirme chaque billet avant 17 h la veille, sinon il est annulé.</p>';
+const carte=j=>`<div class="j">${j.map((l,i)=>{const p=j[i-1],w=p&&l.t0-p.t1;
+  return `<p>${p&&l.date!==p.date?`<b>${jour(l.date)}</b><br>`:''}<b>${h(l.dep)}</b> ${E(M.nom(l.o))} → <b>${h(l.arr)}</b> ${E(M.nom(l.d))}<br><span class="s">Train ${E(l.num)}${p?(l.num===p.num&&l.date===p.date?', tu restes dans le même train':`, ${Math.floor(w/60)} h ${p2(w%60)} pour changer`+(M.nom(l.o)==='Paris'?' (vérifie la gare, métro payant)':'')):''}</span></p>`}).join('')}</div>`;
+const liste=js=>js.slice(0,15).map(carte).join('');
+function go(){
+  const q={from:$('from').value.trim(),to:$('to').value.trim(),date:$('date').value};if(!M||!q.from||!q.date)return;
+  try{localStorage.setItem(KEY,JSON.stringify(q))}catch{}
+  $('res').innerHTML='';
+  const a=M.gares(q.from),b=q.to?M.gares(q.to):null;
+  if(!a.length||b&&!b.length)return say('Ville introuvable','Choisis une ville dans la liste. Seules les gares desservies par MAX y figurent.');
+  if(!b){const v=M.partout(a,q.date);say(v.length?`${v.length} villes à 0 €`:'Rien à 0 € ce jour-là',jour(q.date));
+    $('res').innerHTML=`<div class="b">${v.map(n=>`<button type="button" data-to="${E(n)}">${E(n)}</button>`).join('')}</div>`;return}
+  let js=M.trajets(a,b,q.date);if(!js.length)js=M.trajets(a,b,q.date,true);
+  if(js.length){say(`${js.length} trajet${js.length>1?'s':''} à 0 €`,jour(q.date));$('res').innerHTML=BOOK+liste(js);return}
+  const pres=M.voisines(a,b,q.date),jours=M.jours(a,b,q.date),tr=M.troncons(a,b,q.date);
+  say('Aucun trajet complet à 0 €',jour(q.date));
+  $('res').innerHTML=(pres.length?`<h2>Depuis ou vers une gare proche</h2>${BOOK}${liste(pres.slice(0,5))}`:'')
+    +(jours.length?`<h2>Autres jours à 0 €</h2><div class="b">${jours.map(d=>`<button type="button" data-d="${d}">${jour(d)}</button>`).join('')}</div>`:'')
+    +(tr.length?`<h2>Une partie à 0 €, le reste est payant</h2>${pres.length?'':BOOK}${liste(tr)}`:'')
+    +(pres.length||jours.length||tr.length?'':'<p>Rien d’approchant. Réessaie demain matin : les places changent chaque jour.</p>');
+}
+$('f').addEventListener('submit',e=>{e.preventDefault();go()});
+document.addEventListener('click',e=>{const t=e.target.closest('button')?.dataset;if(!t)return;if(t.d)$('date').value=t.d;else if(t.to)$('to').value=t.to;else return;go();scrollTo(0,0)});
+(async()=>{
+  $('date').min=plus(0);$('date').max=plus(30);
+  let l;try{l=JSON.parse(localStorage.getItem(KEY))}catch{}
+  l=l||{from:'Lille',to:'Marseille',date:plus(7)};if(l.date<plus(0))l.date=plus(1);
+  for(const k of['from','to','date'])$(k).value=l[k]||'';
+  say('Chargement des places…');
+  const u=location.hostname.split('.')[0],r=location.pathname.split('/')[1];
+  const src=location.hostname.endsWith('.github.io')?`https://raw.githubusercontent.com/${u}/${r}/data/places.json`:'places.json';
+  try{const x=await fetch(src,{cache:'no-cache'});if(!x.ok)throw 0;M=Moteur(await x.json())}
+  catch{return say('Places indisponibles','Recharge la page dans quelques minutes.')}
+  $('villes').innerHTML=M.villes.map(v=>`<option value="${E(v)}">`).join('');
+  $('maj').textContent='Places relevées le '+new Date(M.maj).toLocaleString('fr-FR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+'.';
+  go();
+})();
+}
+</script></body></html>
