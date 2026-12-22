@@ -75,6 +75,7 @@ function carte(v){
       const vers=p.lien?` pour rejoindre ${E(M.nom(l.o))} ${p.lien.type}`:' de correspondance';
       x=`<p class="x${serre?' a':''}">${meme?'Même train : tu restes assis':q&&w>300?`${q} nuit${q>1?'s':''} sur place, logement à prévoir`:dur(w)+vers+(serre?' : serré':'')}</p>`}
     return x+(!p||d(p.t0)!==d(l.t0)?`<p class="d">${jour(d(l.t0))}</p>`:'')+`<div class="l"><b>${h(l.t0)}</b><span>${E(M.nom(l.o))}</span><b>${h(l.t1)}</b><span>${E(M.nom(l.d))}${d(l.t1)!==d(l.t0)?' <span class="s">(lendemain)</span>':''}</span></div><p class="s">${detail(l)}</p>`}).join('')}${z.lien?`<p class="x">Puis ${E(M.nom(z.lien.a))} ${z.lien.type}</p>`:''}${L.some(l=>l.etat==='libre')?`<button type="button" class="r" data-r="${n}">Me rappeler de confirmer</button>`:''}</div>`}
+const colle=s=>s.replace(/(\d) (€|%|h|min|trains)/g,'$1\u00a0$2').replace(/ ([:?!»])/g,'\u00a0$1');
 const section=(t,d,c)=>`<section>${t?`<h2>${t}</h2>`:''}${d?`<p class="s">${d}</p>`:''}${c}</section>`;
 const suite=L=>L.slice(0,3).map(carte).join('')+(L.length>3?`<details><summary>Voir ${L.length-3} autre${L.length>4?'s':''}</summary>${L.slice(3,15).map(carte).join('')}</details>`:'');
 
@@ -94,7 +95,7 @@ function go(){
   if(a.some(i=>b.includes(i)))return say('Départ et arrivée identiques','Choisis deux villes différentes.');
 
   const r=M.conseil(a,b,q.date);
-  if(r.gratuit.length){say(`Oui, c’est gratuit ${le}`,`${r.gratuit.length} trajet${r.gratuit.length>1?'s':''} à 0 €.`,true);$('res').innerHTML=section('','',suite(r.gratuit));return}
+  if(r.gratuit.length){say(`Oui, c’est gratuit ${le}`,`${r.gratuit.length} trajet${r.gratuit.length>1?'s':''} à 0 €.`,true);$('res').innerHTML=colle(section('','',suite(r.gratuit)));return}
   const S=[];
   if(r.ouigo.length)S.push(['Peut-être gratuit : à vérifier maintenant','Les OUIGO acceptent MAX JEUNE, mais leurs places ne sont pas publiées. Seul SNCF Connect le dit.',carte(r.ouigo[0])]);
   const w=r.surveille&&r.surveille.chance>=.04?r.surveille:null,quand=w&&`Regarde surtout ${w.revenir.map(x=>x===q.date?'le matin du départ':'le '+jour(x)+' au matin').join(', puis ')}.`;
@@ -106,7 +107,7 @@ function go(){
   if(!S.length)return say(`Pas de solution ${le}`,'Aucun train ne convient ce jour-là, même en payant. Les places changent chaque matin : essaie une autre date ou réessaie demain.');
   const libre=r.dates.length?` Prochaine date gratuite : ${jour(r.dates[0].date)}.`:r.etape?'':' Aucune autre date n’est gratuite pour l’instant : les places changent chaque matin.';
   say(r.ouigo.length?`Rien de confirmé à 0 € ${le}`:`Pas de trajet gratuit ${le}`,`Voici ${S.length>1?'les meilleures solutions':'la meilleure solution'}.`+libre,true);
-  $('res').innerHTML=S.map(([t,d,c],i)=>section((S.length>1?i+1+'. ':'')+t,d,c)).join('');
+  $('res').innerHTML=colle(S.map(([t,d,c],i)=>section((S.length>1?i+1+'. ':'')+t,d,c)).join(''));
 }
 // Fichier d’agenda : un rappel la veille de chaque train à 0 €, à 15 h.
 function rappel(v){

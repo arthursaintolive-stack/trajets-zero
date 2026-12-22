@@ -43,7 +43,7 @@ def km(a, b):
 
 
 def nom_propre(s):
-    s = re.sub(r"\s*Hall \d.*$", "", s).replace("Bourg. Pays d'Auv.", "").replace("Gare du Nord", "Nord").strip()
+    s = re.sub(r"\s*Hall \d.*$", "", s).replace("Bourg. Pays d'Auv.", "").replace("Gare du Nord", "Nord").replace("Part Dieu", "Part-Dieu").strip()
     s = s.replace("Moûtiers-Salins-Brides-les-B.", "Moûtiers-Salins-Brides-les-Bains")
     return " ".join(m.capitalize() if m.isupper() and len(m) > 3 and m != "TGV" else m for m in s.split())
 
