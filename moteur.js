@@ -54,13 +54,61 @@ function Moteur(data) {
   function trajets(a, b, date, nuit = false) {
     const cible = new Set(b), tous = [];
     parcours(a, date, nuit, ch => { if (cible.has(ch[ch.length - 1].d)) tous.push(ch); });
+    return meilleurs(tous).sort((x, y) => x[0].t0 - y[0].t0);
+  }
+  // Retire un trajet s'il en existe un autre qui part aussi tard, arrive aussi tôt et n'a pas plus de trains.
+  function meilleurs(tous) {
     const f = c => [c[0].t0, c[c.length - 1].t1, c.length];
-    // On retire un trajet s'il en existe un autre qui part plus tard, arrive plus tôt et avec autant ou moins de trains.
     tous.sort((x, y) => { const p = f(x), q = f(y); return p[1] - q[1] || q[0] - p[0] || p[2] - q[2]; });
     const garde = [];
     for (const c of tous) { const [d, r, n] = f(c); if (!garde.some(g => { const [e, s, m] = f(g); return e >= d && s <= r && m <= n; })) garde.push(c); }
-    return garde.sort((x, y) => x[0].t0 - y[0].t0);
+    return garde;
   }
+
+  // Recherche complète : tous les enchaînements possibles jusqu'à la fin du relevé, 6 trains maximum
+  // (plafond de réservations MAX), sans limite d'attente. Pour chaque départ du jour choisi, on balaie
+  // les trains dans l'ordre horaire en gardant l'arrivée la plus tôt dans chaque gare, par nombre de trains.
+  const PLAFOND = 6;
+  const tousTrains = [...departs.values()].flat().sort((x, y) => x.t0 - y.t0);
+  for (const l of tousTrains) l.id = l.date + '|' + l.num;
+  const debut = t => { let i = 0, j = tousTrains.length; while (i < j) { const m = (i + j) >> 1; tousTrains[m].t0 < t ? i = m + 1 : j = m; } return i; };
+  // Balaye les trains à partir des départs donnés (Set de trains). S'arrête à la date butoir.
+  function balaye(depart, t0, cible, origines, butoir) {
+    const G = cles.length, tot = [], arr = [], assis = [];
+    for (let k = 0; k <= PLAFOND; k++) { tot.push([]); arr.push(new Float64Array(G).fill(Infinity)); assis.push(new Map()); }
+    const pose = (k, e) => {
+      const l = e.l, c = l.id + '|' + l.d;
+      if (!assis[k].has(c)) assis[k].set(c, e);
+      if (arr[k][l.d] <= l.t1) return false;
+      for (let n = k; n <= PLAFOND && arr[n][l.d] > l.t1; n++) { arr[n][l.d] = l.t1; tot[n][l.d] = e; }
+      return true;
+    };
+    const chaine = e => { const r = []; for (; e; e = e.p) r.unshift(e.l); return r; };
+    const trouve = [];
+    for (let i = debut(t0); i < tousTrains.length && tousTrains[i].t0 <= butoir; i++) {
+      const l = tousTrains[i];
+      if (origines.has(l.d)) continue;
+      if (depart.has(l)) { const e = { l, p: null }; if (pose(1, e) && cible.has(l.d)) { trouve.push([l]); butoir = Math.min(butoir, l.t1); } }
+      for (let k = 1; k < PLAFOND; k++) {
+        const v = tot[k][l.o], e = v && v.l.t1 + marge(v.l, l) <= l.t0 ? v : assis[k].size && assis[k].get(l.id + '|' + l.o);
+        if (!e || e.l.t1 > l.t0) continue;
+        const n = { l, p: e };
+        if (pose(k + 1, n) && cible.has(l.d)) { trouve.push(chaine(n)); butoir = Math.min(butoir, l.t1); }
+      }
+    }
+    return trouve;
+  }
+  // 1) arrivée la plus tôt possible ; 2) parmi les départs qui y mènent, ceux qui font perdre le moins de temps.
+  function solution(a, b, date) {
+    const cible = new Set(b), origines = new Set(a), min = Math.max(jourNum(date) * DAY, maintenantT());
+    const dep = tousTrains.slice(debut(min)).filter(l => origines.has(l.o) && !origines.has(l.d));
+    const r = balaye(new Set(dep), min, cible, origines, Infinity);
+    if (!r.length) return [];
+    const tot = Math.min(...r.map(c => c[c.length - 1].t1)), butoir = tot + (tot - min > 3 * DAY ? 0 : DAY), tous = [];
+    for (const l of dep) if (l.t0 < butoir) tous.push(...balaye(new Set([l]), l.t0, cible, origines, butoir));
+    return meilleurs(tous.filter(c => c[c.length - 1].t1 <= butoir));
+  }
+  const maintenantT = () => { const n = new Date(); return Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 6e4) + n.getHours() * 60 + n.getMinutes(); };
 
   function partout(a, date) {
     const s = new Set();
@@ -75,16 +123,17 @@ function Moteur(data) {
   const jours = (a, b, date) => [...dates].filter(d => d !== date && d >= [...dates].sort()[0])
     .sort((x, y) => Math.abs(jourNum(x) - jourNum(date)) - Math.abs(jourNum(y) - jourNum(date)))
     .filter(d => trajets(a, b, d).length).slice(0, 3).sort();
+  const proches = (a, b, date) => meilleurs([...solution(autour(a), b, date), ...solution(a, autour(b), date)]);
   const VILLES = ['Paris', 'Lyon', 'Rennes', 'Nantes', 'Bordeaux', 'Lille', 'Marseille', 'Strasbourg', 'Toulouse', 'Montpellier'];
   function troncons(a, b, date) {
     const r = [];
     for (const v of VILLES) {
       const h = gares(v).filter(i => !a.includes(i) && !b.includes(i));
       if (!h.length) continue;
-      r.push(...trajets(a, h, date).filter(c => c.length === 1).slice(0, 2), ...trajets(h, b, date).filter(c => c.length === 1).slice(0, 2));
+      r.push(...trajets(a, h, date).filter(c => c.length === 1).slice(0, 1), ...trajets(h, b, date).filter(c => c.length === 1).slice(0, 1));
     }
-    return r.slice(0, 8);
+    return r.slice(0, 4);
   }
-  return { maj: data.maj, villes: [...new Set(noms)].sort((x, y) => x.localeCompare(y, 'fr')), nom: i => noms[i], gares, trajets, partout, voisines, jours, troncons };
+  return { maj: data.maj, villes: [...new Set(noms)].sort((x, y) => x.localeCompare(y, 'fr')), nom: i => noms[i], gares, trajets, solution, proches, partout, voisines, jours, troncons };
 }
 if (typeof module !== 'undefined') module.exports = Moteur;

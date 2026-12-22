@@ -2,7 +2,8 @@
 
 Trouver des trains à 0 € avec un abonnement MAX JEUNE, correspondances et détours compris.
 
-- `index.html` : le site (recherche faite dans le navigateur)
+- `index.html` : le site
+- `moteur.js` : cherche toutes les combinaisons, jusqu'à 6 trains, sur les 30 jours ouverts
 - `scripts/maj.py` : récupère les places MAX
 - `.github/workflows/places.yml` : lance ce script chaque matin et range le résultat dans la branche `data`
 
