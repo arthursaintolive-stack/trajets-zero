@@ -1,0 +1,17 @@
+name: Exploration
+on:
+  push:
+    branches: [exploration]
+permissions:
+  contents: write
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/explore.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan exploration-resultat && git rm -rfq --cached . && git add -f resultat.txt && git commit -qm "Résultat" && git push -f origin exploration-resultat
