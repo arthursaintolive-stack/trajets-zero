@@ -67,7 +67,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button')?.datase
   try{const x=await fetch(src,{cache:'no-cache'});if(!x.ok)throw 0;M=Moteur(await x.json())}
   catch{return say('Places indisponibles','Recharge la page dans quelques minutes.')}
   $('villes').innerHTML=M.villes.map(v=>`<option value="${E(v)}">`).join('');
-  $('maj').textContent='Places relevées le '+new Date(M.maj).toLocaleString('fr-FR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+'.';
+  $('maj').textContent='Données récupérées le '+new Date(M.maj).toLocaleString('fr-FR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+'.';
   go();
 })();
 }
