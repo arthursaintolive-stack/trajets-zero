@@ -110,7 +110,7 @@ const montre=(L,q)=>L.map((o,i)=>{const[t,s,d,c]=solution(o,q);return i?`<detail
 function sens(r,q,titre){
   if(r.jour<0)return`<section><h2>${titre}</h2><p class="s">Les places ouvrent 30 jours avant. Reviens le ${jour(plus(-30,q.date))}.</p></section>`;
   const g=r.gratuit.length?suite(r.gratuit):'',t=titre?`<h2>${titre}</h2>`:'';
-  if(!r.options.length)return`<section>${t}${g||'<p class="s">Aucun train ne convient ce jour-là. Essaie une autre date.</p>'}</section>`;
+  if(!r.options.length)return`<section>${t}${g||`<p class="s">Aucun train ne convient ce jour-là.${q.date>=plus(27)?' Tous les trains de cette date ne sont pas encore publiés.':''} Essaie une autre date.</p>`}</section>`;
   return`<section>${t}${g}${g?`<details><summary>Plus rapide ou plus simple<small>Ce trajet gratuit est long</small></summary>${montre(r.options,q)}</details>`:montre(r.options,q)}</section>`;
 }
 const phrase=r=>{const c=r.options.slice(1).find(o=>o.type==='attendre');return r.gratuit.length?`${r.gratuit.length} ${pl(r.gratuit.length,'trajet')} à 0 €.`:c?`${maj(pct(c.chance))} qu’un trajet à 0 € s’ouvre avant le départ.`:'Voici le plus utile.'};
@@ -136,7 +136,8 @@ function go(){
   if(!q.ret){
     const r=M.conseil(a,b,q.date,h1);
     if(!r.gratuit.length&&!r.options.length)return say(`Pas de solution ${le}`,'Aucun train ne convient ce jour-là, même en payant. Essaie une autre date ou d’autres horaires.');
-    say(r.gratuit.length?`Oui, c’est gratuit ${le}`:`Pas encore gratuit ${le}`,phrase(r),true);
+    const vide=r.ref===Infinity; // aucun train ce jour-là, à aucun prix
+    say(r.gratuit.length?`Oui, c’est gratuit ${le}`:vide?`Aucun train trouvé ${le}`:`Pas encore gratuit ${le}`,vide?(q.date>=plus(27)?'Tous les trains de cette date ne sont pas encore publiés. ':'')+'Voici ce qui marche.':phrase(r),true);
     $('res').innerHTML=colle(sens(r,{...q,s:'date'},''));return;
   }
   const r=M.allerRetour(a,b,q.date,q.ret,h1,h2),g1=r.aller.gratuit.length,g2=r.retour.gratuit.length;
