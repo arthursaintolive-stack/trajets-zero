@@ -1,9 +1,10 @@
 // Moteur de recherche. Fonctionne entièrement dans le navigateur, sans dépendance ni serveur.
+// But : voyager à 0 €, quitte à perdre du temps et à faire de gros détours, dans les limites choisies (budget, temps, nombre de trains).
 // Temps : minutes depuis minuit du premier jour du relevé. Argent : euros.
 // Règles MAX JEUNE respectées partout : 6 réservations au plus, jamais deux billets à 0 € dans le même train,
 // un seul départ à 0 € par jour depuis une même ville.
 function Moteur(p, horloge) {
-  const J = 1440, TRAINS_MAX = 6, REDUCTION = .7; // -30 % MAX JEUNE sur TGV INOUI et Intercités
+  const J = 1440, TRAINS_MAX = 6, TEMPS_MAX = 3 * J, REDUCTION = .7; // -30 % MAX JEUNE sur TGV INOUI et Intercités
   const G = p.gares, N = G.length, T = p.trajets, dates = p.dates, INF = Infinity, JOUR0 = Date.parse(dates[0] + 'T00:00Z');
   const uic = new Map(G.map((g, i) => [g[4], i]));
   const maintenant = horloge || (() => { const n = new Date(); return (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - JOUR0) / 6e4 + n.getHours() * 60 + n.getMinutes(); });
@@ -36,20 +37,27 @@ function Moteur(p, horloge) {
       for (let i = 1; i <= a.length; i++) { const w = [i]; for (let j = 1; j <= b.length; j++) w[j] = Math.min(v[j] + 1, w[j - 1] + 1, v[j - 1] + (a[i - 1] !== b[j - 1])); v = w; }
       return v[b.length];
     };
-    return cles.map((k, i) => [Math.min(d(n, k), d(n, k.slice(0, n.length)) + .5) - (G[i][3] ? .4 : 0), i]).sort((x, y) => x[0] - y[0]).filter(x => x[0] <= Math.max(2, n.length / 3)).slice(0, 4).map(x => G[x[1]][0]);
+    return cles.map((k, i) => [Math.min(d(n, k), d(n, k.slice(0, n.length)) + .5) - .2 * Math.log10(1 + poids[i]), i]).sort((x, y) => x[0] - y[0]).filter(x => x[0] <= Math.max(2, n.length / 3)).map(x => ville[x[1]] || G[x[1]][0]).filter((x, i, L) => L.indexOf(x) === i).slice(0, 4);
   }
 
   // ---------- Liaisons entre gares d'une même agglomération ----------
+  // Durée avec une marge. Un ticket de métro, tram ou bus n'est pas compté dans le prix ; seul le RER de Roissy l'est.
   const liens = Array.from({ length: N }, () => []);
-  const lie = (a, b, t, type, prix) => { if (a !== undefined && b !== undefined && a !== b && !liens[a].some(x => x.a === b)) { liens[a].push({ a: b, t, type, prix }); liens[b].push({ a, t, type, prix }); } };
-  for (const [a, b, t] of p.pieds) lie(a, b, Math.max(t, 15), 'à pied', 0);
+  const lie = (a, b, t, type, prix = 0) => { if (a !== undefined && b !== undefined && a !== b && !liens[a].some(x => x.a === b)) { liens[a].push({ a: b, t, type, prix }); liens[b].push({ a, t, type, prix }); } };
+  for (const [a, b, t] of p.pieds) lie(a, b, Math.max(t, 15), 'à pied');
   const paris = ['87271007', '87113001', '87686006', '87391003', '87391102', '87547000', '87384008', '87686667'].map(u => uic.get(u));
   for (const a of paris) {
-    for (const b of paris) lie(a, b, 60, 'en métro', 3);
-    for (const [u, prix] of [['87111849', 3], ['87393702', 3], ['87271494', 14]]) lie(a, uic.get(u), 85, 'en RER', prix); // Marne-la-Vallée, Massy, Roissy
+    for (const b of paris) lie(a, b, 60, 'en métro');
+    for (const [u, prix] of [['87111849', 0], ['87393702', 0], ['87271494', 14]]) lie(a, uic.get(u), 85, 'en RER', prix); // Marne-la-Vallée, Massy, Roissy
   }
-  lie(uic.get('87723197'), uic.get('87722025'), 40, 'en métro', 2);
-  lie(uic.get('87773002'), uic.get('87688887'), 50, 'en tram', 2);
+  const gare = n => { const i = G.findIndex(g => g[0] === n); return i < 0 ? undefined : i; };
+  for (const [a, b, t, type] of [
+    ['Lyon Part-Dieu', 'Lyon Perrache', 40, 'en métro'], ['Montpellier Saint-Roch', 'Montpellier Sud de France', 50, 'en tram'],
+    ['Tours', 'Saint-Pierre-des-Corps', 30, 'en navette'], ['Orléans', 'Les Aubrais', 30, 'en tram'],
+    ['Reims', 'Champagne-Ardenne TGV', 50, 'en tram'], ['Avignon Centre', 'Avignon TGV', 45, 'en navette'],
+  ]) lie(gare(a), gare(b), t, type);
+  // Heure d'arrivée dans l'autre gare : hors marche à pied, rien ne circule entre 0 h 30 et 5 h 30.
+  const rejoint = (t, l) => { const h = t % J; return (l.type === 'à pied' || h < 30 || h >= 330 ? t : t - h + 330) + l.t; };
   const masque = s => { const m = new Uint8Array(N); for (const i of s) m[i] = 1; return m; };
   // Minutes pour rejoindre chaque gare de départ possible : 0 dans la ville, davantage pour une gare voisine.
   const approche = a => {
@@ -75,25 +83,42 @@ function Moteur(p, horloge) {
     }
     return cacheM.get(i);
   }
-  // TER : événements (heure, course, position) triés par heure de départ.
-  let ter = null;
-  const cacheT = new Map();
-  const ajoute = r => { ter = r; cacheT.clear(); };
+  // Trains d'un jour et du lendemain, à la suite.
+  const cacheS = new Map();
+  const suite = i => { if (!cacheS.has(i)) { if (cacheS.size > 4) cacheS.clear(); cacheS.set(i, [...trains(i), ...trains(i + 1)].sort((x, y) => x.t0 - y.t0)); } return cacheS.get(i); };
+  let libres = null;
+  const tousLibres = () => libres || (libres = dates.flatMap((_, i) => trains(i).filter(l => l.etat === 'libre')).sort((x, y) => x.t0 - y.t0));
+  const premier = (L, t) => { let i = 0, j = L.length; while (i < j) { const m = (i + j) >> 1; L[m].t0 < t ? i = m + 1 : j = m; } return i; };
+  const poids = new Float64Array(N); // nombre de trains MAX au départ de chaque gare
+  for (const [, t, , , run] of p.trains) for (let b = run; b; b = Math.floor(b / 2)) if (b % 2) poids[T[t][1]]++;
+  // TER : départs (heure, course, position) triés par heure.
+  let ter = null, noeud = null;
+  function ajoute(r) {
+    ter = r; cacheD.clear();
+    const V = Array.from({ length: N }, () => new Set()); // gares où changer de TER a un sens : au moins trois directions, ou un train MAX
+    for (const S of r.suites) S.forEach((g, i) => { if (i) { V[g].add(S[i - 1]); V[S[i - 1]].add(g); } });
+    noeud = Uint8Array.from(V, (v, g) => v.size > 2 || poids[g] > 0 ? 1 : 0);
+  }
   function departsTer(i) {
-    if (!ter || i < 0 || i >= dates.length) return [];
-    if (!cacheT.has(i)) {
-      const ev = [];
-      for (const [num, car, pr, dep0, bits] of ter.courses) if (bit(bits, i + (p.ecoules || 0))) {
-        const P = ter.profils[pr], S = ter.suites[P[0]], n = S.length, arr = new Array(n), dep = new Array(n);
-        arr[0] = dep[0] = i * J + dep0;
-        for (let k = 1; k < n; k++) { arr[k] = dep[k - 1] + P[2 * k - 1]; dep[k] = arr[k] + P[2 * k]; }
-        const c = { num, car, S, arr, dep, jour: i, id: i + '|T' + num };
-        for (let k = 0; k < n - 1; k++) ev.push({ t0: dep[k], c, k });
-      }
-      if (cacheT.size > 3) cacheT.clear();
-      cacheT.set(i, ev.sort((x, y) => x.t0 - y.t0));
+    const ev = [];
+    if (ter && i >= 0 && i < dates.length) for (const [num, car, pr, dep0, bits] of ter.courses) if (bit(bits, i + (p.ecoules || 0))) {
+      const P = ter.profils[pr], S = ter.suites[P[0]], n = S.length, arr = new Array(n), dep = new Array(n);
+      arr[0] = dep[0] = i * J + dep0;
+      for (let k = 1; k < n; k++) { arr[k] = dep[k - 1] + P[2 * k - 1]; dep[k] = arr[k] + P[2 * k]; }
+      const c = { num, car, S, arr, dep, jour: i, id: i + '|T' + num };
+      for (let k = 0; k < n - 1; k++) ev.push({ t0: dep[k], c, k });
     }
-    return cacheT.get(i);
+    return ev;
+  }
+  // Tous les départs d'un jour, trains MAX et TER, dans l'ordre des heures.
+  const cacheD = new Map();
+  function departs(i) {
+    if (!cacheD.has(i)) {
+      const l = [...trains(i), ...departsTer(i)].sort((x, y) => x.t0 - y.t0);
+      if (cacheD.size > 4) cacheD.delete(cacheD.keys().next().value);
+      cacheD.set(i, { l, t0: Int32Array.from(l, x => x.t0), g: Uint16Array.from(l, x => x.c ? x.c.S[x.k] : x.o) });
+    }
+    return cacheD.get(i);
   }
 
   // ---------- Prix ----------
@@ -101,190 +126,160 @@ function Moteur(p, horloge) {
   const part = dates.map((_, i) => { const r = i - maintenant() / J; return r <= 3 ? .6 : r <= 10 ? .4 : .25; });
   const prixTrain = l => { const a = l.pmin ?? 20, b = l.pmax ?? 90; return (a + (b - a) * part[l.jour]) * (l.etat === 'ouigo' ? 1 : REDUCTION); };
   const prixTer0 = d => 1.5 + d * .21, prixTer = (a, b) => prixTer0(km(a, b)); // estimation, proche des anciens tarifs kilométriques
-  const COUTS = {
-    gratuit: l => l.etat === 'libre' ? 0 : INF,
-    ouigo: l => l.etat === 'libre' ? 0 : l.etat === 'ouigo' ? 10 : INF,
-    eco: l => l.etat === 'libre' ? 0 : prixTrain(l),
+
+  // Heures et gares d'une liste de trains, rangées en colonnes : la parcourir devient bien plus rapide.
+  const colonnes = L => L.col || (L.col = { o: Uint16Array.from(L, l => l.o), d: Uint16Array.from(L, l => l.d), t0: Int32Array.from(L, l => l.t0), t1: Int32Array.from(L, l => l.t1) });
+
+  // Étiquettes d'une gare, de plus en plus tard et de mieux en mieux : la dernière prête à l'heure t est la meilleure.
+  const range = (f, e, v) => {
+    const L = f.L;
+    let j = L.length;
+    while (j > 0 && L[j - 1].pret > e.pret) j--;
+    if (j > 0 && L[j - 1][v] >= e[v]) return; // une autre fait au moins aussi bien, plus tôt
+    let q = j;
+    while (q < L.length && L[q][v] <= e[v]) q++;
+    if (q === j && j === L.length) L.push(e); else L.splice(j, q - j, e);
   };
+  const prete = (f, t) => { const L = f.L; while (f.i + 1 < L.length && L[f.i + 1].pret <= t) f.i++; return f.i < 0 ? null : L[f.i]; };
 
-  // ---------- Besoin du voyageur ----------
-  // budget : null (0 € d'abord), 0 (0 € obligatoire), 50, 100 ou 150 (prix maximum). temps : null, 'presse' ou 'large'. souple : dates voisines bienvenues.
-  // On traduit le besoin en euros : ce que coûtent une heure perdue, un changement, une nuit en route, un jour de décalage.
-  const NORMAL = { heure: 6, chgt: 4, nuit: 40, jour: 13 };
-  function reglage(h) {
-    const P = { ...NORMAL };
-    if (h.budget === 0) P.heure = 4;
-    if (h.budget >= 100) P.heure = h.budget >= 150 ? 14 : 10;
-    if (h.temps === 'presse') Object.assign(P, { heure: Math.max(25, P.heure), chgt: 6, nuit: 160, jour: 45 });
-    if (h.temps === 'large') Object.assign(P, { heure: 1.5, chgt: 2, nuit: 12 });
-    if (h.souple) P.jour = 4;
-    return P;
-  }
-
-  // ---------- Recherche détaillée sur une journée ----------
-  // Tous les compromis entre départ tardif, arrivée tôt, coût et nombre de trains.
-  // h.apres et h.avant : heures limites de départ et d'arrivée, en minutes. h.pris : départs déjà utilisés (« jour|ville »). h.plafond : prix maximum. Pas de nuit d'attente.
-  function journee(a, b, jour, mode, h = {}, maxTer = 2) {
-    const debut = Math.max(jour * J + (h.apres || 0), maintenant() + 10), fin = Math.min(jour * J + J + 720, h.avant ? jour * J + h.avant : INF);
-    const cout = COUTS[mode], eco = mode === 'eco', avecTer = eco && ter, P = h.P || NORMAL, plafond = h.plafond || 400;
-    const cible = masque(b), origine = masque(a), pres = approche(a), sacs = new Array(N), but = [];
-    const domine = (s, e) => { // vrai si une étiquette du sac fait au moins aussi bien
-      for (const x of s) if (x.t <= e.t && x.s >= e.s && x.c <= e.c + .01 && (x.k <= e.k || x.c < e.c - 12)) return true;
-      return false;
-    };
-    const range = (s, e) => { let n = 0; for (const x of s) if (!(e.t <= x.t && e.s >= x.s && e.c <= x.c + .01 && e.k <= x.k)) s[n++] = x; s.length = n; s.push(e); };
-    // Recherche payante : on abandonne ce qui coûtera forcément bien plus que la meilleure solution déjà trouvée.
-    const total = e => e.c + (e.t - e.s) / 60 * P.heure + P.chgt * e.k, reste = eco ? G.map((_, g) => km(g, b[0]) / 300 * P.heure) : null, tolere = 25 + P.heure * 2;
-    let borneMax = INF;
+  // ---------- Trajets à 0 €, sur un ou plusieurs jours ----------
+  // Suit les trains de L dans l'ordre des départs. Dans chaque gare, pour chaque nombre de trains, garde le départ le plus tardif :
+  // attendre longtemps, dormir en route ou repartir en arrière est permis, seul compte le temps total.
+  // o : { t0, t1 } bornes du départ, temps maximum, trains maximum. partout : garde aussi ce qu'on atteint dans chaque gare.
+  function gratuits(L, a, b, o, ok, partout) {
+    const temps = o.temps || TEMPS_MAX, K = o.trains || TRAINS_MAX, fin = o.t1 + temps, pres = approche(a), origine = masque(a), cible = masque(b);
+    const F = new Array(N), but = [], c = colonnes(L), actif = new Uint8Array(N); // actif : gares d'où l'on peut partir
+    for (let g = 0; g < N; g++) if (pres[g] && !pres[g].prix) actif[g] = 1;
     const pose = (g, e) => {
-      if (e.t > fin || e.c > plafond || domine(but, e) || (eco && total(e) + reste[g] > borneMax)) return;
-      if (cible[g]) { if (eco) borneMax = Math.min(borneMax, total(e) + tolere); return range(but, e); }
       if (origine[g]) return;
-      const s = sacs[g] || (sacs[g] = []);
-      if (domine(s, e)) return;
-      range(s, e);
-      if (!e.lien) for (const l of liens[g]) if (!origine[l.a]) pose(l.a, { ...e, t: e.t + l.t, c: e.c + (eco ? l.prix : l.prix ? .5 : 0), lien: l });
+      if (partout) { const x = partout[g]; if (!x || e.t - e.s < x.t - x.s) partout[g] = e; }
+      const f = F[g] || (F[g] = new Array(K + 1));
+      range(f[e.k] || (f[e.k] = { L: [], i: -1 }), e, 's'); actif[g] = 1;
     };
-    // Étiquettes utilisables pour monter dans le train e à la gare g, sans doublon inutile.
-    const dispo = (g, t, e) => {
-      const s = sacs[g], r = [];
-      if (s) for (const x of s) {
-        const w = t - x.t;
-        if (x.k >= TRAINS_MAX || w < 0 || w > 660 || (w > 300 && Math.floor(t / J) !== Math.floor(x.t / J))) continue;
-        if (x.leg.id === e.id) { // même train : seulement un billet à 0 € et un billet payant
-          if (x.leg.c || !e.etat || (x.leg.etat === 'libre') === (e.etat === 'libre') || x.lien) continue;
-        } else if (w < (x.lien ? 3 : avecTer ? 12 : 15)) continue;
-        if (!r.some(y => y.s >= x.s && y.c <= x.c && y.k <= x.k)) r.push(x);
-      }
-      return r;
-    };
-    // TER : seulement dans l'axe du voyage, pour ne pas chercher dans toute la France.
-    const axe = new Uint8Array(N);
-    if (avecTer) { const D = km(a[0], b[0]), max = D * 1.12 + 60; for (let g = 0; g < N; g++) if (km(a[0], g) + km(g, b[0]) <= max) axe[g] = 1; }
-    const depart = (g, t) => { const m = pres[g]; return m && t - m.t >= debut ? m : null; };
-    const F = [trains(jour), trains(jour + 1), avecTer ? departsTer(jour) : [], avecTer ? departsTer(jour + 1) : []], pos = [0, 0, 0, 0];
-    for (;;) {
-      let f = -1, t = INF;
-      for (let i = 0; i < 4; i++) { const e = F[i][pos[i]]; if (e && e.t0 < t) { t = e.t0; f = i; } }
-      if (f < 0 || t > fin) break;
-      const e = F[f][pos[f]++];
-      if (t < debut) continue;
-      if (f < 2) {
-        const c = cout(e);
-        if (c === INF || origine[e.d] || (h.pris && e.etat !== 'ferme' && h.pris.has(cleVille(e)))) continue;
-        const m = e.jour === jour && depart(e.o, t);
-        if (m) pose(e.d, { t: e.t1, s: t - m.t, c: c + (eco ? m.prix : m.prix ? .5 : 0), k: 1, leg: m.t ? { ...e, avant: m } : e, p: null });
-        if (!origine[e.o]) for (const x of dispo(e.o, t, e)) pose(e.d, { t: e.t1, s: x.s, c: x.c + c, k: x.k + 1, r: x.r, leg: e, p: x });
-      } else {
-        const { c, k } = e, g = c.S[k], m = c.jour === jour && origine[g];
-        if (!axe[g] || (!m && !sacs[g])) continue;
-        const base = m ? [null] : origine[g] ? [] : dispo(g, t, c).filter(x => (x.r || 0) < maxTer);
-        if (base.length) for (let j = k + 1; j < c.S.length; j++) {
-          const d = c.S[j];
-          if (origine[d]) break;
-          if (!axe[d]) continue;
-          const q = prixTer(g, d);
-          let leg = null;
-          for (const x of base) {
-            const y = { t: c.arr[j], s: x ? x.s : t, c: (x ? x.c : 0) + q, k: x ? x.k + 1 : 1 };
-            if ((sacs[d] && domine(sacs[d], y)) || domine(but, y)) continue;
-            leg ||= { num: c.num, o: g, d, t0: t, t1: c.arr[j], jour: c.jour, id: c.id, etat: 'ter', car: c.car, c };
-            pose(d, Object.assign(y, { r: (x?.r || 0) + 1, leg, p: x }));
-          }
-        }
+    for (let i = premier(L, o.t0), n = L.length; i < n; i++) {
+      const t = c.t0[i], g = c.o[i], d = c.d[i];
+      if (t > fin) break;
+      if (!actif[g] || origine[d] || cible[g] || (ok && !ok(i))) continue;
+      const m = pres[g], direct = m && !m.prix && t - m.t >= o.t0 && t - m.t <= o.t1, f = origine[g] ? null : F[g], t1 = c.t1[i];
+      let s = -1;
+      for (let k = 1; k <= K; k++) {
+        const y = k > 1 && f && f[k - 1] ? prete(f[k - 1], t) : null, s2 = k === 1 ? (direct ? t - m.t : -1) : y && y.leg.id !== L[i].id ? y.s : -1;
+        if (s2 <= s || t1 - s2 > temps) continue;
+        s = s2;
+        const l = L[i], e = { t: t1, pret: t1 + 15, s, c: 0, k, leg: k === 1 && m.t ? { ...l, avant: m } : l, p: k === 1 ? null : y, lien: null };
+        if (cible[d]) { but.push(e); continue; }
+        pose(d, e);
+        for (const q of liens[d]) if (!q.prix && (poids[q.a] || cible[q.a] || partout)) { const u = rejoint(t1, q), x = { t: u, pret: u + 3, s, c: 0, k, leg: e.leg, p: e.p, lien: q }; if (!cible[q.a]) pose(q.a, x); else if (u - s <= temps) but.push(x); }
       }
     }
-    if (!but.length && avecTer && maxTer < 4) return journee(a, b, jour, mode, h, 4); // petites gares : jusqu'à 4 TER
-    return but.map(voyage);
+    return but;
   }
   const voyage = e => {
     const legs = [], cout = e.c;
-    for (; e; e = e.p) legs.unshift({ ...e.leg, lien: e.lien || null });
-    return fini(legs, cout);
+    for (; e; e = e.p) { const { m, ...l } = e.leg; legs.unshift({ ...l, lien: e.lien || null }); }
+    const a = legs[0], z = legs[legs.length - 1];
+    return { legs, t0: a.t0 - (a.avant?.t || 0), t1: z.lien ? rejoint(z.t1, z.lien) : z.t1, cout };
   };
-  const fini = (legs, cout) => { const a = legs[0], z = legs[legs.length - 1]; return { legs, t0: a.t0 - (a.avant?.t || 0), t1: z.t1 + (z.lien?.t || 0), cout }; };
   const duree = v => v.t1 - v.t0;
-
-  // ---------- Recherche rapide, à rebours ----------
-  // Renvoie les meilleurs couples départ / arrivée d'une journée. ok(i) dit si le train i de la liste L est utilisable.
-  function profil(L, ok, a, b, debut, fin) {
-    const pres = approche(a), origine = masque(a), cible = masque(b), P = new Array(N), but = [];
-    const suite = (g, t, num) => {
-      const s = P[g];
-      let r = null;
-      if (s) for (let i = s.length - 1; i >= 0; i--) { const e = s[i]; if (e.dep < t) continue; if (e.dep - t > 660) break; if (e.num !== num && e.n < TRAINS_MAX && (!r || e.arr < r.arr || (e.arr === r.arr && e.n < r.n))) r = e; }
-      return r;
-    };
-    for (let i = L.length - 1; i >= 0; i--) {
-      const l = L[i];
-      if (l.t0 < debut) break;
-      if (l.t1 > fin || cible[l.o] || origine[l.d] || !ok(i, l)) continue;
-      let arr = INF, s = null, lien = null;
-      if (cible[l.d]) arr = l.t1;
-      else {
-        s = suite(l.d, l.t1 + 15, l.num);
-        if (s) arr = s.arr;
-        for (const x of liens[l.d]) {
-          if (cible[x.a]) { if (l.t1 + x.t < arr) { arr = l.t1 + x.t; s = null; lien = x; } continue; }
-          const y = suite(x.a, l.t1 + x.t + 3, l.num);
-          if (y && (y.arr < arr || (s && y.arr === arr && y.n < s.n))) { arr = y.arr; s = y; lien = x; }
-        }
-      }
-      if (arr > fin) continue;
-      const e = { dep: l.t0, arr, num: l.num, leg: l, s, lien, n: s ? s.n + 1 : 1 }, m = pres[l.o];
-      if (m && l.t0 - m.t >= debut) but.push({ ...e, dep: l.t0 - m.t, avant: m.t ? m : null });
-      if (origine[l.o]) continue;
-      const S = P[l.o] || (P[l.o] = []);
-      let meme = false, autres = 0; // on garde deux trains différents, pour ne jamais reprendre le même
-      for (const x of S) if (x.arr <= arr) { if (x.num === l.num) meme = true; else autres++; }
-      if (!meme && autres < 2) S.push(e);
-    }
-    but.sort((x, y) => y.dep - x.dep || x.arr - y.arr);
+  // Garde les étiquettes qu'aucune autre ne bat à la fois sur le départ, l'arrivée et le nombre de trains.
+  function utiles(L) {
     const r = [];
-    let m = INF;
-    for (const e of but) if (e.arr < m) { r.push(e); m = e.arr; }
-    r.gares = P;
+    for (const e of [...L].sort((x, y) => x.t - y.t || y.s - x.s || x.k - y.k)) if (!r.some(x => x.t <= e.t && x.s >= e.s && x.k <= e.k)) r.push(e);
     return r;
   }
-  const chemin = e => { const legs = []; for (let x = e; x; x = x.s) legs.push({ ...x.leg, lien: x.lien || null }); if (e.avant) legs[0].avant = e.avant; return fini(legs, 0); };
-  const plusCourt = L => { let m = null; for (const e of L) if (!m || e.arr - e.dep < m.arr - m.dep) m = e; return m; };
-  const bornes = (jour, h) => [Math.max(jour * J + (h.apres || 0), maintenant() + 10), Math.min(jour * J + J + 240, h.avant ? jour * J + h.avant : INF)];
 
-  // ---------- Trajets gratuits sur plusieurs jours ----------
-  let libres = null;
-  const tousLibres = () => libres || (libres = dates.flatMap((_, i) => trains(i).filter(l => l.etat === 'libre')).sort((x, y) => x.t0 - y.t0));
-  const premier = (L, t) => { let i = 0, j = L.length; while (i < j) { const m = (i + j) >> 1; L[m].t0 < t ? i = m + 1 : j = m; } return i; };
-  // Arrivée la plus tôt pour chaque nombre de trains. depart : dit quels premiers trains sont admis.
-  function balaye(a, b, depart, t0, butoir) {
-    const L = tousLibres(), origine = masque(a), cible = masque(b), pres = approche(a), arr = [], tot = [];
-    for (let k = 0; k <= TRAINS_MAX; k++) { arr.push(new Float64Array(N).fill(INF)); tot.push([]); }
-    let mieux = null;
-    const pose = (k, g, e) => {
-      if (origine[g] || arr[k][g] <= e.t || e.t > butoir) return;
-      for (let n = k; n <= TRAINS_MAX && arr[n][g] > e.t; n++) { arr[n][g] = e.t; tot[n][g] = e; }
-      if (cible[g]) { if (!mieux || e.t < mieux.t) { mieux = e; butoir = e.t; } return; }
-      if (!e.lien) for (const l of liens[g]) pose(k, l.a, { ...e, t: e.t + l.t, lien: l });
+  // ---------- Trajets pas chers : trains à 0 € complétés par des TER ou des billets payants ----------
+  // Même principe, avec en plus le prix, rangé par tranches du budget. Renvoie les meilleurs compromis prix / temps.
+  const GAMMA = 6; // minutes qu'on accepte de perdre pour gagner un euro, à tranche de prix égale
+  function echelle(a, b, o, maxTer = 2) {
+    const { t0, t1, temps, trains: K, budget } = o, W = 7, B = W + 1, pas = budget / W, fin = t1 + temps;
+    const pres = approche(a), origine = masque(a), cible = masque(b), S = new Array(N), front = [];
+    const reste = new Float64Array(N); for (let g = 0; g < N; g++) reste[g] = Math.min(...b.map(i => km(g, i))) / 5; // au mieux 300 km/h
+    const seau = c => c <= .01 ? 0 : Math.min(W, Math.ceil(c / pas));
+    const inutile = (g, e) => { const d = e.t - e.s + reste[g]; if (d > temps) return true; for (const f of front) if (f.c <= e.c + .01 && f.d <= d && f.k <= e.k) return true; return false; };
+    const arrive = e => {
+      const d = e.t - e.s;
+      if (d > temps) return;
+      for (const f of front) if (f.c <= e.c + .01 && f.d <= d && f.k <= e.k) return;
+      let n = 0; for (const f of front) if (!(e.c <= f.c + .01 && d <= f.d && e.k <= f.k)) front[n++] = f;
+      front.length = n; front.push({ c: e.c, d, k: e.k, e });
     };
-    for (let i = premier(L, t0); i < L.length && L[i].t0 <= butoir; i++) {
-      const l = L[i], m = pres[l.o];
-      if (origine[l.d]) continue;
-      if (m && l.t0 - m.t >= t0 && depart(l)) pose(1, l.d, { leg: m.t ? { ...l, avant: m } : l, t: l.t1, p: null, c: 0 });
-      if (!origine[l.o]) for (let k = 1; k < TRAINS_MAX; k++) {
-        const x = tot[k][l.o];
-        if (x && x.leg.id !== l.id && x.t + (x.lien ? 3 : 15) <= l.t0) pose(k + 1, l.d, { leg: l, t: l.t1, p: x, c: 0 });
+    const pose = (g, e) => {
+      if (origine[g] || inutile(g, e)) return;
+      const f = S[g] || (S[g] = new Array(K * B)), i = (e.k - 1) * B + e.b;
+      range(f[i] || (f[i] = { L: [], i: -1 }), e, 'v'); actif[g] = 1;
+    };
+    // Descend du train à la gare g : arrivée, attente sur place, ou gare voisine.
+    const descend = (g, e, marge) => {
+      if (cible[g]) return arrive(e);
+      if (inutile(g, e) && !liens[g].length) return;
+      e.pret = e.t + marge;
+      pose(g, e);
+      for (const l of liens[g]) {
+        const u = rejoint(e.t, l), c = e.c + l.prix;
+        if (origine[l.a] || c > budget) continue;
+        const f = { ...e, t: u, pret: u + 3, c, v: e.v - GAMMA * l.prix, b: seau(c), lien: l };
+        cible[l.a] ? arrive(f) : pose(l.a, f);
+      }
+    };
+    // Étiquettes utilisables au départ de g, sans celles qu'une autre bat. etat : on peut aussi rester dans le même train, avec un second billet.
+    const mieux = new Float64Array(B);
+    const choix = (g, t, id, etat) => {
+      const r = [], f = S[g];
+      mieux.fill(-INF);
+      for (let k = 1, i = 0; k < K; k++) for (let q = 0, haut = -INF; q < B; q++, i++) {
+        if (mieux[q] > haut) haut = mieux[q];
+        const x = f[i];
+        if (!x) continue;
+        const e = prete(x, t);
+        if (e && e.v > haut && e.leg.id !== id) { r.push(e); mieux[q] = haut = e.v; }
+        if (etat) for (let j = x.i + 1; j < x.L.length && x.L[j].pret <= t + 15; j++) { const y = x.L[j]; if (y.leg.id === id && !y.lien && y.t <= t && (y.leg.etat === 'libre') !== (etat === 'libre') && y.p?.leg.id !== id) r.push(y); }
+      }
+      return r;
+    };
+    const actif = new Uint8Array(N), F = []; // actif : gares d'où l'on peut partir
+    for (let g = 0; g < N; g++) if (pres[g]) actif[g] = 1;
+    for (let j = Math.floor(t0 / J); j * J <= fin && j < dates.length; j++) F.push(departs(j));
+    const pos = F.map(x => { let i = 0, j = x.t0.length; while (i < j) { const m = (i + j) >> 1; x.t0[m] < t0 ? i = m + 1 : j = m; } return i; });
+    for (;;) {
+      let f = -1, t = INF;
+      for (let i = 0; i < F.length; i++) { const e = F[i].t0[pos[i]]; if (e < t) { t = e; f = i; } }
+      if (f < 0 || t > fin) break;
+      const i = pos[f]++;
+      if (!actif[F[f].g[i]]) continue;
+      const l = F[f].l[i];
+      if (l.c) {
+        const { c, k } = l, g = c.S[k], depart = origine[g] && t <= t1;
+        if (cible[g] || (!depart && (origine[g] || !S[g]))) continue;
+        const L = depart ? [null] : choix(g, t, c.id).filter(x => x.r < maxTer);
+        if (L.length) for (let j = k + 1; j < c.S.length; j++) {
+          const d = c.S[j];
+          if (origine[d]) break;
+          if (!noeud[d] && !cible[d] && !liens[d].length) continue;
+          const q = prixTer(g, d);
+          let leg = null;
+          for (const x of L) {
+            const s = x ? x.s : t, cout = (x ? x.c : 0) + q;
+            if (cout > budget || c.arr[j] - s > temps) continue;
+            leg ||= { num: c.num, o: g, d, t0: t, t1: c.arr[j], jour: c.jour, id: c.id, etat: 'ter', car: c.car };
+            descend(d, { t: c.arr[j], s, c: cout, v: s - GAMMA * cout, b: seau(cout), k: x ? x.k + 1 : 1, r: (x ? x.r : 0) + 1, leg, p: x, lien: null }, 12);
+          }
+          if (cible[d]) break;
+        }
+        continue;
+      }
+      if (origine[l.d] || cible[l.o] || l.etat === 'ouigo') continue;
+      const q = l.etat === 'libre' ? 0 : prixTrain(l), m = pres[l.o];
+      if (q > budget) continue;
+      if (m && t - m.t >= t0 && t - m.t <= t1 && l.t1 - t + m.t <= temps && q + m.prix <= budget) { const s = t - m.t, c = q + m.prix; descend(l.d, { t: l.t1, s, c, v: s - GAMMA * c, b: seau(c), k: 1, r: 0, leg: m.t ? { ...l, avant: m } : l, p: null, lien: null }, 15); }
+      if (origine[l.o] || !S[l.o]) continue;
+      for (const x of choix(l.o, t, l.id, l.etat)) {
+        const c = x.c + q;
+        if (c > budget || l.t1 - x.s > temps) continue;
+        descend(l.d, { t: l.t1, s: x.s, c, v: x.s - GAMMA * c, b: seau(c), k: x.k + 1, r: x.r, leg: l, p: x, lien: null }, 15);
       }
     }
-    return mieux && voyage(mieux);
-  }
-  // Arrive le plus tôt possible à partir de t0, puis repousse le départ pour perdre le moins de temps.
-  function plusTot(a, b, t0, butoir) {
-    let v = balaye(a, b, () => true, Math.max(t0, maintenant() + 10), butoir);
-    while (v) {
-      const x = v.legs[0].t0, w = balaye(a, b, l => l.t0 > x, x + 1, v.t1);
-      if (!w) return v;
-      v = w;
-    }
-    return null;
+    return front.sort((x, y) => x.c - y.c).map(f => voyage(f.e));
   }
 
   // ---------- Mémoire des ouvertures : on rejoue les journées passées ----------
@@ -302,355 +297,220 @@ function Moteur(p, horloge) {
     for (const [l, m] of r.cles) { H.set(p.trains[l][0] + '|' + p.trains[l][1], motifs[m]); nb[m]++; }
     const forte = d => r.affluence.some(([x, y]) => d >= x && d <= y);
     const jours = r.jours.map(d => { const i = Math.round((Date.parse(d + 'T00:00Z') - JOUR0) / 864e5); return { i, sem: semaine(i), forte: forte(d) }; });
-    // Vagues : à combien de jours du départ les places sont apparues, sur les 7 derniers relevés.
-    const vagues = new Array(7).fill(0), essais = new Array(7).fill(0);
-    jours.forEach((x, e) => { for (let j = 0; j < 7; j++) if (x.i - j > -7) motifs.forEach((m, q) => { if (m[e] >= 0) { essais[j] += nb[q]; if (m[e] >> j & 1 && !(m[e] >> (j + 1) & 1)) vagues[j] += nb[q]; } }); });
-    const V = vagues.map((v, j) => essais[j] ? v / essais[j] : 0);
-    // Moments où il faut regarder quand il reste k matins : ceux où les places s'ouvrent vraiment.
-    const moments = k => { const L = V.slice(0, k), m = Math.max(...L); return L.flatMap((v, j) => v >= .4 * m ? [j] : []).slice(0, 2); };
-    mem = { H, motifs, nb, jours, forte, vagues: V, moments, tension: new Map() };
+    mem = { H, motifs, nb, jours, rang: new Map(jours.map((x, e) => [x.i, e])), forte, tension: new Map(), candidats: new Map(), scenario: new Map(), rejoue: new Map() };
   }
   const logit = x => Math.log(x / (1 - x)), sigm = x => 1 / (1 + Math.exp(-x)), borne = (x, a) => Math.min(1 - a, Math.max(a, x));
-  // Part des trains ouverts au moins un des k derniers matins, pour chaque journée passée.
+  // Matins où l'on regarde, quand il en reste k avant le départ : les trois derniers. Regarder tous les jours n'apporte presque rien de plus
+  // (94 % de trajets à 0 € contre 95 %, départs du 4 au 17 décembre 2026).
+  const MATINS = 3, regarde = k => (1 << Math.min(k, MATINS)) - 1;
+  // Part des trains ouverts au moins un de ces matins, pour chaque journée passée.
   function tension(k) {
     if (!mem.tension.has(k)) {
-      const u = (1 << k) - 1;
+      const u = regarde(k);
       mem.tension.set(k, mem.jours.map((_, e) => { let o = 0, t = 0; mem.motifs.forEach((m, q) => { if (m[e] >= 0) { t += mem.nb[q]; if (m[e] & u) o += mem.nb[q]; } }); return logit(borne(o / t, .01)); }));
     }
     return mem.tension.get(k);
   }
   const groupe = s => s === 5 ? 2 : s === 0 ? 3 : s === 6 ? 4 : 1; // semaine, vendredi, dimanche, samedi
   const parente = (x, y) => x === y ? 1 : groupe(x) === groupe(y) ? .7 : groupe(x) + groupe(y) === 5 && groupe(x) > 1 && groupe(y) > 1 ? .5 : .2;
-
-  // Chance de trouver un voyage gratuit d'ici le départ. On garde les trains du jour demandé et les places déjà ouvertes,
-  // et on applique les ouvertures de chaque journée passée ; les journées comparables et récentes comptent plus.
-  function chances(a, b, jour, h = {}, ouigo = false) {
-    if (!mem || jour < 1) return null;
-    const k = Math.min(jour, 14), L0 = trains(jour).filter(l => (ouigo || l.etat !== 'ouigo') && !(h.pris && h.pris.has(cleVille(l)))), [debut, fin] = bornes(jour, h);
-    const court = plusCourt(profil(L0, () => true, a, b, debut, fin));
-    if (!court) return null;
-    const c = court.arr - court.dep, limite = h.temps === 'presse' ? Math.max(c + 45, c * 1.25 + 20) : h.temps === 'large' ? Math.max(c + 600, c * 3) : Math.max(c + 180, c * 1.7 + 60), U = (1 << k) - 1;
-    // Un train trop à l'écart ne peut pas servir dans le temps admis : on l'ignore, le calcul est bien plus rapide.
-    const large = limite / 60 * 250 + 60, utile = g => { let x = INF, y = INF; for (const i of a) x = Math.min(x, km(i, g)); for (const i of b) y = Math.min(y, km(g, i)); return x + y <= large; }, bon = new Int8Array(N);
-    const garde = g => bon[g] ? bon[g] > 0 : (bon[g] = utile(g) ? 1 : -1) > 0, L = L0.filter(l => garde(l.o) && garde(l.d)), HL = L.map(l => mem.H.get(l.num + '|' + l.trajet));
-    const forte = mem.forte(iso(jour)), sem = semaine(jour), th = tension(k), obs = [];
-    mem.jours.forEach((x, e) => {
-      const ouvert = (i, l) => { if (l.etat !== 'ferme') return true; const m = HL[i]; if (!m || m[e] < 0) return false; return (m[e] & U) > 0; };
-      const P = profil(L, ouvert, a, b, debut, fin), v = plusCourt(P), oui = !!v && v.arr - v.dep <= limite;
-      let deja = false; // déjà gratuit à la même distance du départ : cas différent du nôtre
-      if (oui) { const w = plusCourt(profil(L, (i, l) => { const m = HL[i]; return l.etat === 'ouigo' || (m && m[e] >= 0 && m[e] >> k & 1); }, a, b, debut, fin)); deja = !!w && w.arr - w.dep <= limite; }
-      obs.push({ e, P, oui, deja, age: -x.i, pareil: x.forte === forte, poids: parente(sem, x.sem) });
-    });
+  // Trains d'un jour qui sont ouverts, ou l'ont déjà été un jour passé.
+  function candidats(i) {
+    if (!mem.candidats.has(i)) mem.candidats.set(i, trains(i).flatMap(l => { const m = mem.H.get(l.num + '|' + l.trajet); return l.etat !== 'ferme' || (m && m.some(x => x > 0)) ? [{ ...l, m }] : []; }));
+    return mem.candidats.get(i);
+  }
+  // Rejoue chaque journée passée sur le trajet demandé : on garde les trains de la date voulue et les places déjà ouvertes,
+  // et on applique les ouvertures de ces jours-là, telles qu'on les aurait vues les derniers matins avant le départ.
+  function rejoue(a, b, jour, horizon, ouigo) {
+    const cle = [a, b, jour, horizon, ouigo].join('|');
+    if (!mem.rejoue.has(cle)) {
+      const { L, vus, deja } = scenario(jour, Math.ceil(horizon / J), ouigo), o = { t0: Math.max(jour * J, maintenant() + 10), t1: jour * J + J - 1, temps: horizon };
+      const R = mem.jours.map((_, e) => { const E = utiles(gratuits(L, a, b, o, i => vus[e][i])); return { E, deja: E.length ? utiles(gratuits(L, a, b, o, i => deja[e][i])) : [] }; });
+      if (mem.rejoue.size > 60) mem.rejoue.clear();
+      mem.rejoue.set(cle, R);
+    }
+    return mem.rejoue.get(cle);
+  }
+  // Trains d'une date et des suivantes, et leur état pour chaque journée rejouée.
+  // vus : ouvert un des derniers matins avant le départ ; deja : ouvert à la même distance du départ, cas différent du nôtre.
+  function scenario(jour, suite, ouigo) {
+    const cle = jour + '|' + suite + '|' + ouigo;
+    if (!mem.scenario.has(cle)) {
+      const k = Math.min(jour, 14), U = regarde(k), L = [];
+      for (let i = jour; i <= jour + suite && i < dates.length; i++) L.push(...candidats(i));
+      L.sort((x, y) => x.t0 - y.t0);
+      const etats = f => mem.jours.map(x => { const rang = [0, 1, 2, 3].map(q => mem.rang.get(x.i + q)); return Uint8Array.from(L, l => { if (l.etat === 'libre' || (ouigo && l.etat === 'ouigo')) return 1; const q = l.jour - jour, e = rang[q]; return l.m && e !== undefined && l.m[e] > 0 && l.m[e] & f << q ? 1 : 0; }); });
+      if (mem.scenario.size > 12) mem.scenario.delete(mem.scenario.keys().next().value);
+      mem.scenario.set(cle, { L, vus: etats(U), deja: etats(1 << k) });
+    }
+    return mem.scenario.get(cle);
+  }
+  // Chance de trouver un trajet gratuit d'ici le départ, dans les limites de temps et de trains. Les journées comparables et récentes comptent plus.
+  function chances(a, b, jour, o = {}, ouigo = false) {
+    if (!mem || jour < 1 || jour >= dates.length) return null;
+    const temps = Math.min(o.temps || J, TEMPS_MAX), K = o.trains || TRAINS_MAX, horizon = temps <= J ? J : temps <= 2 * J ? 2 * J : 3 * J, k = Math.min(jour, 14);
+    const dans = e => e.t - e.s <= temps && e.k <= K, R = rejoue(a, b, jour, horizon, ouigo);
+    if (!R.some(x => x.E.some(dans))) return null;
+    const forte = mem.forte(iso(jour)), sem = semaine(jour), th = tension(k);
+    const obs = mem.jours.map((x, e) => ({ e, E: R[e].E.filter(dans), age: -x.i, pareil: x.forte === forte, poids: parente(sem, x.sem) }));
+    for (const x of obs) { x.oui = x.E.length > 0; x.deja = x.oui && R[x.e].deja.some(dans); }
     // Récence comptée à part pour les journées de même affluence : les dernières vacances restent la référence des suivantes.
-    const debutClasse = Math.min(...obs.filter(o => o.pareil).map(o => o.age)), pareils = debutClasse < INF;
-    for (const o of obs) o.poids *= .5 ** ((o.age - (o.pareil ? debutClasse : 0)) / DEMI_VIE) * (o.pareil || !pareils ? 1 : HORS_PERIODE);
+    const debutClasse = Math.min(...obs.filter(x => x.pareil).map(x => x.age)), pareils = debutClasse < INF;
+    for (const x of obs) x.poids *= .5 ** ((x.age - (x.pareil ? debutClasse : 0)) / DEMI_VIE) * (x.pareil || !pareils ? 1 : HORS_PERIODE);
     // Facilité du trajet : la valeur qui explique le mieux ce qui s'est passé ces jours-là (dichotomie).
     let al = 0;
     for (let pas = 8; pas > .01; pas /= 2) {
       let g = (BASE - al) / DOUTE;
-      for (const o of obs) g += .5 ** (Math.min(o.age, 30) / OUBLI) * (o.deja ? .05 : 1) * (o.oui - sigm(al + PENTE * th[o.e]));
+      for (const x of obs) g += .5 ** (Math.min(x.age, 30) / OUBLI) * (x.deja ? .05 : 1) * (x.oui - sigm(al + PENTE * th[x.e]));
       al += g > 0 ? pas : -pas;
     }
     let s = 0, t = 0, vu = 0, n = 0;
-    for (const o of obs) { const w = o.poids * (o.deja ? .1 : 1); s += o.poids * sigm(al + PENTE * th[o.e]); t += o.poids; vu += w * o.oui; n += w; }
+    for (const x of obs) { const w = x.poids * (x.deja ? .1 : 1); s += x.poids * sigm(al + PENTE * th[x.e]); t += x.poids; vu += w * x.oui; n += w; }
     // Le modèle, corrigé par ce qui a vraiment été constaté les jours semblables.
-    const chance = sigm(.85 * logit(borne((vu + MELANGE * s / t) / (n + MELANGE), .02)) - (forte ? .5 : .15)); // plus prudent en vacances
-    // Voyages qui se sont ouverts le plus souvent : ce sont ceux à surveiller.
-    const vus = new Map(), c0 = c, P1 = P => P.map(chemin);
-    for (const o of obs) if (o.oui && o.poids > .01) {
-      const v = tri(P1(o.P), v => gene(v, c0))[0], f = v.legs.filter(l => l.etat === 'ferme'), c = v.legs.map(l => [l.t0, l.o, l.d]).join('|'); // deux numéros pour un même train : un seul voyage
-      if (f.length) { const x = vus.get(c) || { v, poids: 0 }; x.poids += o.poids * (o.deja ? .3 : 1); vus.set(c, x); }
+    const chance = sigm(.85 * logit(borne((vu + MELANGE * s / t) / (n + MELANGE), .02)) - (!forte ? .15 : debutClasse > 12 ? 1.7 : .5)); // plus prudent en vacances, surtout avant d'en avoir revu les premiers jours
+    // Trajets qui se sont ouverts le plus souvent : ce sont ceux à surveiller.
+    const vus = new Map();
+    for (const x of obs) if (x.oui && x.poids > .01) {
+      const v = tri(x.E.map(voyage), v => gene(v))[0], c = v.legs.map(l => [l.t0, l.o, l.d]).join('|'); // deux numéros pour un même train : un seul trajet
+      if (v.legs.some(l => l.etat !== 'libre')) { const y = vus.get(c) || { v, poids: 0 }; y.poids += x.poids * (x.deja ? .3 : 1); vus.set(c, y); }
     }
-    return { chance, limite, voyages: tri([...vus.values()], x => -x.poids * Math.exp(-gene(x.v, c0) / 25)).slice(0, 2).map(x => ({ v: x.v, part: x.poids / t })), moments: mem.moments(k) };
+    return { chance, voyages: tri([...vus.values()], x => -x.poids * Math.exp(-gene(x.v) / 60)).slice(0, 3).map(x => ({ v: x.v, part: x.poids / t })) };
   }
 
-  // ---------- Pertinence ----------
+  // ---------- Confort ----------
   // Désagrément en euros : heures perdues, changements, correspondances serrées, horaires pénibles, nuits en route.
-  const nuits = v => { let n = 0; for (let i = 1; i < v.legs.length; i++) { const x = v.legs[i - 1], y = v.legs[i], w = y.t0 - x.t1; if (w > 300 && Math.floor(y.t0 / J) !== Math.floor(x.t1 / J)) n += Math.floor(y.t0 / J) - Math.floor(x.t1 / J); } return n; };
-  function gene(v, ref, P = NORMAL) {
-    let c = 0, attente = 0;
+  const HEURE = 6, CHANGEMENT = 4, NUIT = 40, JOUR = 13;
+  // Nuits à passer en route : attente qui couvre au moins 3 h entre 23 h et 6 h.
+  const nuits = v => {
+    let n = 0;
+    for (let i = 1; i < v.legs.length; i++) for (let d = Math.floor(v.legs[i - 1].t1 / J) - 1, x = v.legs[i - 1].t1, y = v.legs[i].t0; d * J < y; d++) if (Math.min(y, d * J + 1800) - Math.max(x, d * J + 1380) >= 180) n++;
+    return n;
+  };
+  function gene(v, ref = 0) {
+    let c = 0;
     for (let i = 1; i < v.legs.length; i++) {
-      const x = v.legs[i - 1], y = v.legs[i], w = y.t0 - x.t1, m = w - (x.lien?.t || 0);
-      if (x.id === y.id) { c += 15; continue; } // deux billets dans un même train : seulement si l'économie est nette
-      if (w > 300 && Math.floor(y.t0 / J) !== Math.floor(x.t1 / J)) { attente += w; continue; }
-      c += P.chgt + (m < 10 ? 10 : m < 20 ? 5 : m < 30 ? 3 : m < 45 ? 1.5 : 0);
+      const x = v.legs[i - 1], y = v.legs[i], m = y.t0 - (x.lien ? rejoint(x.t1, x.lien) : x.t1);
+      c += x.id === y.id ? 3 : CHANGEMENT + (m < 10 ? 10 : m < 20 ? 5 : m < 30 ? 3 : m < 45 ? 1.5 : 0);
     }
-    const d = v.t0 % J, f = v.t1 % J;
-    return c + nuits(v) * P.nuit + P.heure * Math.max(0, duree(v) - attente - ref) / 60 + (d < 345 ? 6 : 0) + (f > 1410 || f < 300 ? 8 : 0) + (v.legs[0].avant?.prix || 0);
+    const n = nuits(v), d = v.t0 % J, f = v.t1 % J;
+    return c + n * NUIT + HEURE * Math.max(0, duree(v) - 480 * n - ref) / 60 + (d < 345 ? 6 : 0) + (f > 1410 || f < 300 ? 8 : 0);
   }
   const tri = (L, f) => L.map(x => [f(x), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
-  const meme = (v, w) => v.legs.length === w.legs.length && v.legs.every((l, i) => l.id === w.legs[i].id && l.o === w.legs[i].o);
-  // Prix public d'un train direct ce jour-là, sinon la somme des trains du voyage.
+  const decalage = n => n ? JOUR * Math.abs(n) ** .85 : 0;
+  // Prix public d'un train direct ce jour-là, sinon la somme des trains du trajet.
   function valeur(a, b, v) {
-    const jour = v.legs[v.legs.length - 1].jour, O = masque(a), C = masque(b), D = trains(jour).filter(l => O[l.o] && C[l.d] && l.pmin != null && l.etat !== 'ouigo'), L = D.length ? D : v.legs;
+    const O = masque(a), C = masque(b), D = trains(v.legs[0].jour).filter(l => O[l.o] && C[l.d] && l.pmin != null && l.etat !== 'ouigo'), L = D.length ? D : v.legs;
     if (L.some(l => l.pmin == null)) return null;
     return D.length ? [Math.min(...D.map(l => l.pmin)), Math.max(...D.map(l => l.pmax))] : [L.reduce((s, l) => s + l.pmin, 0), L.reduce((s, l) => s + l.pmax, 0)];
   }
-  const libresDu = i => trains(i).filter(l => l.etat === 'libre');
-  // Meilleur voyage gratuit de chaque jour du calendrier.
-  function calendrier(a, b, ref, h, de = aujourdhui(), au = dates.length - 1) {
-    const r = [], P = h.P || NORMAL;
-    for (let i = Math.max(de, 0); i <= Math.min(au, dates.length - 1); i++) {
-      const e = tri(profil(libresDu(i), () => true, a, b, ...bornes(i, h)).filter(e => Math.floor(e.dep / J) === i), e => gene(chemin(e), ref, P))[0];
-      if (e) { const v = chemin(e); r.push({ jour: i, date: dates[i], v, gene: gene(v, ref, P) }); }
-    }
-    return r;
-  }
-  const decalage = (n, P = NORMAL) => n ? P.jour * Math.abs(n) ** .85 : 0;
 
-  // Toutes les gares qu'on peut atteindre à 0 € depuis a, un jour donné : arrivée la plus tôt, départ, nombre de trains.
-  function atteint(a, jour, h = {}) {
-    const O = masque(a), pres = approche(a), [t0, fin] = bornes(jour, h);
-    const arr = new Float64Array(N).fill(INF), pret = new Float64Array(N).fill(INF), k = new Uint8Array(N), dep = new Float64Array(N), der = new Array(N);
-    for (const l of libresDu(jour)) if (!O[l.d] && l.t1 < arr[l.d] && l.t1 <= fin) {
-      const m = pres[l.o], direct = m && l.t0 - m.t >= t0;
-      if (!direct && !(pret[l.o] <= l.t0 && der[l.o] !== l.id && k[l.o] < TRAINS_MAX)) continue;
-      const n = direct ? 1 : k[l.o] + 1, d = direct ? l.t0 - m.t : dep[l.o];
-      arr[l.d] = l.t1; pret[l.d] = l.t1 + 15; k[l.d] = n; dep[l.d] = d; der[l.d] = l.id;
-      for (const x of liens[l.d]) if (!O[x.a] && pret[x.a] > l.t1 + x.t + 3) { pret[x.a] = l.t1 + x.t + 3; k[x.a] = n; dep[x.a] = d; der[x.a] = l.id; }
-    }
-    return { arr, dep, k };
+  // ---------- Recherche complète ----------
+  // besoin : budget (€, 0 = rien à payer), temps (minutes, du départ à l'arrivée), trains (changements + 1).
+  const limites = (jour, h) => ({ t0: Math.max(jour * J, maintenant() + 10), t1: jour * J + J - 1, temps: Math.min(h.temps || J, TEMPS_MAX), trains: Math.min(h.trains || TRAINS_MAX, TRAINS_MAX) });
+  const zero = (a, b, o) => tri(utiles(gratuits(tousLibres(), a, b, o)).map(voyage), v => gene(v));
+  // Meilleur trajet à 0 € de chaque jour, dans les limites demandées.
+  function calendrier(a, b, h = {}) {
+    return dates.map((date, i) => { const v = i < aujourdhui() ? null : zero(a, b, limites(i, h))[0]; return { date, v: v || null }; });
   }
-
-  // Au plus près : arriver à 0 € dans une gare voisine de l'arrivée, ou partir à 0 € d'une gare voisine du départ.
-  function auPlusPres(a, b, jour, h, ref, rayon = 110, part = .45) {
-    const P = h.P || NORMAL, max = Math.min(rayon, km(a[0], b[0]) * part), [debut, fin] = bornes(jour, h), F = atteint(a, jour, h), R = profil(libresDu(jour), () => true, [], b, debut, fin).gares, C = [];
-    const fini = d => prixTer0(d) + d / 60 * P.heure + 8; // finir le trajet autrement : prix et temps d'un TER
-    for (let g = 0; g < N; g++) {
-      const x = km(g, b[0]), y = km(g, a[0]);
-      if (F.arr[g] < INF && x <= max && x > 3) C.push({ g, sens: 'arrivee', km: x, cout: fini(x) + P.heure * Math.max(0, F.arr[g] - F.dep[g] - ref) / 60 + P.chgt * (F.k[g] - 1) });
-      if (R[g] && y <= max && y > 3) { const e = plusCourt(R[g]); if (e) C.push({ g, sens: 'depart', km: y, cout: fini(y) + P.heure * Math.max(0, e.arr - e.dep - ref) / 60 + P.chgt * (e.n - 1) }); }
-    }
-    for (const x of tri(C, x => x.cout).slice(0, 4)) {
-      const V = x.sens === 'arrivee' ? journee(a, [x.g], jour, 'gratuit', h) : journee([x.g], b, jour, 'gratuit', h), v = tri(V, v => gene(v, ref, P))[0];
-      if (v) return { v, sens: x.sens, gare: x.g, km: Math.round(x.km * 1.2), prix: Math.round(prixTer0(x.km)), cout: fini(x.km) + gene(v, ref, P) };
-    }
-    return null;
-  }
-
-  // ---------- Conseil : les solutions qui correspondent au besoin, de la meilleure à la moins bonne, et quoi faire ----------
-  const estPaye = v => v.legs.some(l => l.etat !== 'libre');
-  function conseil(a, b, date, besoin = {}) {
-    const P = reglage(besoin), h = { ...besoin, P }, jour = dates.indexOf(date), r = { jour, ref: INF, gratuit: [], solutions: [], plan: [], valeur: null };
+  // Les trajets dans les limites, du gratuit au plus rapide, et les pistes quand il n'y a rien à 0 €, de la meilleure à la moins bonne.
+  function cherche(a, b, date, h = {}) {
+    const jour = dates.indexOf(date), r = { jour, offres: [], pistes: [], valeur: null, ref: null };
     if (jour < 0) return r;
-    const [debut, fin] = bornes(jour, h), rapide = plusCourt(profil(trains(jour), () => true, a, b, debut, fin)), libre = journee(a, b, jour, 'gratuit', h);
-    let ref = rapide ? rapide.arr - rapide.dep : libre.length ? Math.min(...libre.map(duree)) : INF;
-    const zero = h.budget === 0, G0 = v => gene(v, ref, P), S = r.solutions, met = (type, cout, x) => S.push({ type, cout, ...x });
-    const g = tri(libre, G0), acquis = g.length ? G0(g[0]) : INF, confort = acquis <= 20;
-    r.gratuit = g.length ? [g[0], ...tri(g.slice(1), v => v.t0)] : [];
-    if (g.length) { r.valeur = valeur(a, b, g[0]); met('gratuit', acquis, { voyages: r.gratuit }); }
-
-    // Billets payants, dans le budget si possible.
-    let payants = [];
-    if (!confort) {
-      payants = journee(a, b, jour, 'eco', h).filter(estPaye);
-      if (h.budget > 0 && payants.length) { // dans le budget, quitte à chercher des trajets plus lents
-        const L = payants.filter(v => v.cout <= h.budget), M = L.length ? L : journee(a, b, jour, 'eco', { ...h, plafond: h.budget }).filter(estPaye);
-        if (M.length) payants = M; else r.hors = true;
-      }
-      if (ref === INF && payants.length) ref = Math.min(...payants.map(duree));
-    }
+    const o = limites(jour, h), budget = h.budget || 0, dans = v => duree(v) <= o.temps && v.legs.length <= o.trains;
+    // Le plus rapide possible, tous trains confondus : sert de référence.
+    const R = gratuits(suite(jour), a, b, { ...o, temps: J, trains: 4 }), ref = R.length ? Math.min(...R.map(e => e.t - e.s)) : null;
     r.ref = ref;
-    const total = v => v.cout + G0(v), mieux = tri(payants, total)[0], moins = tri(payants, v => v.cout + G0(v) / 2)[0], vite = tri(payants, v => duree(v) + v.cout / 10)[0], prix = mieux ? total(mieux) : 130;
+    const G0 = v => gene(v, ref || 0), tout = zero(a, b, { t0: o.t0, t1: o.t1 }), g = tout.filter(dans), P = r.pistes;
+    r.offres = g.slice(0, 20);
+    if (g.length) r.valeur = valeur(a, b, g[0]);
+    if (budget) r.offres.push(...marches(echelle(a, b, { ...o, budget }), g[0]));
+    // Un long trajet à 0 € peut souvent être amélioré : on cherche aussi des pistes.
+    const acquis = g.length ? G0(g[0]) : null;
+    if (acquis !== null && acquis < 45) return r;
+    const mieux = v => acquis === null || G0(v) < acquis - 12;
 
-    // Un autre jour, à 0 €.
-    const cal = tri(calendrier(a, b, ref === INF ? 0 : ref, h).filter(x => x.jour !== jour), x => decalage(x.jour - jour, P) + x.gene);
-    if (cal.length) {
-      const D = [cal[0], ...tri(cal.slice(1).filter(x => x.gene < 50 + P.nuit / 4), x => Math.abs(x.jour - jour)).slice(0, 6)];
-      for (const x of D) { const v = tri(journee(a, b, x.jour, 'gratuit', h), G0)[0]; if (v && ref < INF && G0(v) < x.gene) { x.v = v; x.gene = G0(v); } }
-      met('date', decalage(D[0].jour - jour, P) + D[0].gene, { dates: D });
+    // Assouplir une limite : plus de temps, plus de changements.
+    const hors = tout.filter(v => !dans(v)), parTemps = hors.filter(v => v.legs.length <= o.trains), parTrains = hors.filter(v => duree(v) <= o.temps);
+    if (!g.length) for (const v of parTemps.length || parTrains.length ? [parTemps[0], parTrains[0]] : hors.slice(0, 1)) if (v) P.push({ type: 'limite', v, temps: duree(v) > o.temps, trains: v.legs.length > o.trains, cout: G0(v) + 6 });
+    // Un autre jour.
+    const D = tri(calendrier(a, b, h).flatMap((x, i) => x.v && i !== jour && mieux(x.v) ? [{ ...x, cout: G0(x.v) + decalage(Math.min(Math.abs(i - jour), Math.abs(Math.floor(x.v.t1 / J) - jour) + .5)) }] : []), x => x.cout);
+    if (D.length) P.push({ type: 'date', ...D[0] });
+    // Payer un peu : le moins cher, et le meilleur compromis entre prix et temps.
+    let paye = [];
+    if (!g.length || !budget) for (const max of [20, 60, 200]) if (max > budget && !paye.length) paye = echelle(a, b, { ...o, budget: max }).filter(v => v.cout > Math.max(budget, .01) && mieux(v));
+    const total = v => v.cout + G0(v), choix = tri(paye, total)[0];
+    if (choix) { const v = paye[0]; if (v !== choix && v.cout < choix.cout * .7) P.push({ type: 'budget', v, cout: total(v) }); P.push({ type: 'budget', v: choix, cout: total(choix) }); }
+    // Attendre qu'une place s'ouvre, au besoin avec un OUIGO à vérifier.
+    const oL = { temps: acquis === null ? o.temps : Math.min(o.temps, duree(g[0]) - 90), trains: o.trains };
+    const c = oL.temps > 0 ? espoir(a, b, jour, oL) : null;
+    const echec = Math.min(130, ...P.map(x => x.cout)), p0 = c && c.voyages.length ? c.chance : 0;
+    if (p0 >= .05) P.push({ type: 'guetter', ...c, cout: p0 * G0(c.voyages[0].v) + (1 - p0) * echec + 4 });
+    // Une gare voisine a-t-elle nettement plus de chances de s'ouvrir ? On finit alors le trajet autrement.
+    if (acquis === null && p0 < .55 && jour > 0) {
+      const rayon = Math.min(90, km(a[0], b[0]) * .4), voisines = x => G.flatMap((_, g) => poids[g] > 60 && !x.includes(g) && km(g, x[0]) <= rayon ? [g] : []);
+      const L = [['arrivee', a, voisines(b), b], ['depart', voisines(a), b, a]].map(([sens, x, y, but]) => {
+        const q = x.length && y.length ? chances(x, y, jour, o) : null, v = q && q.voyages.length ? q.voyages[0].v : null;
+        if (!v || q.chance < Math.max(.2, p0 + .15)) return null;
+        const z = v.legs[v.legs.length - 1], gare = sens === 'arrivee' ? z.lien?.a ?? z.d : v.legs[0].avant ? v.legs[0].avant.a : v.legs[0].o, d = km(gare, but[0]);
+        return { type: 'guetter', ...q, sens, gare, km: Math.round(d * 1.2), prix: Math.round(prixTer0(d)), cout: q.chance * (G0(v) + prixTer0(d) + d / 60 * HEURE + 8) + (1 - q.chance) * echec + 6 };
+      }).filter(Boolean);
+      if (L.length) P.push(tri(L, x => x.cout)[0]);
     }
-    let c = null, og = null;
-    if (!confort) {
-      // Une nuit en route : arriver le jour voulu en partant la veille, ou partir ce jour-là et arriver plus tard.
-      const etapes = [jour > aujourdhui() ? plusTot(a, b, (jour - 1) * J + (h.apres || 0), jour * J + (h.avant || J)) : null, h.avant ? null : plusTot(a, b, jour * J + (h.apres || 0), (jour + (h.temps === 'large' ? 4 : 3)) * J)]
-        .filter(v => v && nuits(v) && !cal.some(x => meme(x.v, v)));
-      if (etapes.length) { const v = tri(etapes, G0)[0]; met('etape', G0(v), { v }); }
-      // Une gare voisine, à 0 €.
-      if (!g.length || acquis > 60) { const q = ref === INF ? 0 : ref, x = auPlusPres(a, b, jour, h, q); if (x) met('proche', x.cout, x); }
-      // Attendre qu'une place s'ouvre, au besoin avec un OUIGO à vérifier.
-      c = chances(a, b, jour, h);
-      if (!c || c.chance < .08) { const x = chances(a, b, jour, h, true); if (x && x.voyages.length) c = { ...x, ouigo: true }; }
-      const echec = zero ? Math.min(90, ...S.map(x => x.cout + 10)) : prix * 1.2, p0 = c ? c.chance : 0;
-      if (c && p0 >= .08 && c.voyages.length) met('attendre', p0 * G0(c.voyages[0].v) + (1 - p0) * echec + 4, c);
-      // Une gare voisine a-t-elle nettement plus de chances de s'ouvrir ? On finit alors le trajet autrement.
-      if ((!c || c.ouigo || p0 < .55) && ref < INF) {
-        const rayon = Math.min(zero || h.temps === 'large' ? 95 : 65, km(a[0], b[0]) * .4), voisines = x => G.flatMap((_, g) => poids[g] > 60 && !x.includes(g) && km(g, x[0]) <= rayon ? [g] : []);
-        const L = [['arrivee', a, voisines(b), b], ['depart', voisines(a), b, a]].map(([sens, x, y, but]) => {
-          const q = x.length && y.length ? chances(x, y, jour, h) : null, v = q && q.voyages.length ? q.voyages[0].v : null;
-          if (!v || q.chance < Math.max(.2, p0 + .15)) return null;
-          const z = v.legs[v.legs.length - 1], gare = sens === 'arrivee' ? z.lien?.a ?? z.d : v.legs[0].avant ? v.legs[0].avant.a : v.legs[0].o, d = km(gare, but[0]);
-          return { ...q, sens, gare, km: Math.round(d * 1.2), prix: Math.round(prixTer0(d)), cout: q.chance * (G0(v) + prixTer0(d) + d / 60 * P.heure + 8) + (1 - q.chance) * echec + 6 };
-        }).filter(Boolean);
-        if (L.length) { const { cout, ...x } = tri(L, x => x.cout)[0]; met('attendreproche', cout, x); }
-      }
-      // 0 € obligatoire et toujours rien : le point gratuit le plus proche, même loin, ce jour-là ou un jour voisin.
-      if (zero && !S.length) for (const n of [0, 1, -1, 2, -2, 3, -3]) {
-        if (jour + n < aujourdhui() || jour + n >= dates.length) continue;
-        const x = auPlusPres(a, b, jour + n, h, ref === INF ? 0 : ref, 320, .8);
-        if (x) { met('proche', x.cout, { ...x, date: dates[jour + n], jour: jour + n }); break; }
-      }
-      // OUIGO : peut-être gratuit, la vérification prend une minute.
-      og = tri(journee(a, b, jour, 'ouigo', h).filter(v => v.legs.some(l => l.etat === 'ouigo')), G0)[0];
-      if (mieux) {
-        const V = [mieux];
-        for (const v of [moins, vite]) if (v && !V.some(w => meme(v, w)) && (v.cout < mieux.cout - 10 || duree(v) < duree(mieux) - 25)) V.push(v);
-        const W = V.filter(v => !og || !meme(v, og));
-        if (zero) r.secours = moins;
-        else if (W.length) met('payant', total(W[0]) + (r.hors ? 40 : 0), { voyages: W, hors: r.hors });
-        // Rien dans le budget ce jour-là : le jour le plus proche où ça rentre.
-        if (r.hors) for (const n of [1, -1, 2, -2]) {
-          if (jour + n < aujourdhui() || jour + n >= dates.length) continue;
-          const v = tri(journee(a, b, jour + n, 'eco', { ...h, plafond: h.budget }).filter(estPaye), total)[0];
-          if (v) { met('datepaye', total(v) + decalage(n, P), { v, date: dates[jour + n], jour: jour + n }); break; }
-        }
-      }
-      // Aucun train ce jour-là, à aucun prix : le premier jour voisin où il y en a.
-      if (!mieux && !zero && !g.length) for (const n of [1, -1, 2, -2, 3]) {
-        if (jour + n < aujourdhui() || jour + n >= dates.length) continue;
-        const v = tri(journee(a, b, jour + n, 'eco', h).filter(estPaye), v => v.cout + gene(v, 0, P))[0];
-        if (v) { met('datepaye', 60 + decalage(n, P), { v, date: dates[jour + n], jour: jour + n }); break; }
-      }
-      if (og) met('ouigo', .35 * G0(og) + .65 * Math.min(prix, ...S.map(o => o.cout)) + 1, { v: og });
+    // OUIGO : peut-être gratuit, la vérification prend une minute.
+    const og = zeroOuigo(a, b, jour, o).filter(mieux)[0];
+    if (og && !(c && c.ouigo)) P.push({ type: 'ouigo', v: og, cout: .35 * G0(og) + .65 * echec + 1 });
+    // Rien à aucun prix dans ces limites : ce qu'il faut accepter au minimum.
+    if (!r.offres.length && !P.some(x => x.type !== 'date')) {
+      const L = [...trains(jour), ...trains(jour + 1), ...trains(jour + 2)], essai = (t, k) => { const u = { t0: o.t0, t1: o.t1, temps: t, trains: k }, E = utiles(gratuits(L, a, b, u)).map(voyage); return tri(E.length ? E : echelle(a, b, { ...u, budget: 250 }), v => gene(v))[0]; };
+      const v = essai(Math.max(o.temps, 2 * J), o.trains) || essai(o.temps, TRAINS_MAX) || essai(2 * J, TRAINS_MAX);
+      if (v) P.push({ type: 'court', v, temps: duree(v) > o.temps, trains: v.legs.length > o.trains, cout: 90 });
     }
-    S.sort((x, y) => x.cout - y.cout);
-    // Sans budget ni urgence, le gratuit du jour passe toujours en premier.
-    if (g.length && !(h.budget > 0) && h.temps !== 'presse') S.unshift(...S.splice(S.findIndex(x => x.type === 'gratuit'), 1));
-    // Ce qui est bien moins intéressant que le reste n'est pas montré, sauf si c'est le seul choix de son genre.
-    const seuil = Math.max(zero || h.temps === 'large' ? 170 : 115, S.length ? S[0].cout + 40 : 0);
-    r.solutions = S.filter((x, i) => !i || x.cout < seuil || (x.type === 'payant' && !S.some(y => y.type === 'payant' && y !== x)) || (zero && i < 3));
-    r.plan = planifie(r, h, jour, payants, total);
+    P.sort((x, y) => x.cout - y.cout);
+    // Une date lointaine n'aide que s'il n'y a presque rien d'autre.
+    if (P.length > 2) r.pistes = P.filter(x => x.type !== 'date' || Math.abs(dates.indexOf(x.date) - jour) <= 7);
+    return r;
+  }
+  // Chance à 0 €, au besoin en comptant un OUIGO à vérifier (ses places ne sont pas publiées).
+  function espoir(a, b, jour, h = {}) {
+    const o = { temps: h.temps, trains: h.trains }, c = chances(a, b, jour, o);
+    if (c && c.chance >= .08) return c;
+    const x = chances(a, b, jour, o, true);
+    return x && x.chance >= .1 && x.voyages.length ? { ...x, ouigo: true } : c;
+  }
+  const zeroOuigo = (a, b, jour, o, L = suite(jour)) => tri(utiles(gratuits(L, a, b, o, i => L[i].etat !== 'ferme')).map(voyage).filter(v => v.legs.some(l => l.etat === 'ouigo')), v => gene(v));
+  // Marches de l'échelle : chaque billet plus cher doit faire gagner un temps net.
+  function marches(L, base) {
+    const r = [];
+    let d = base ? duree(base) : INF, k = base ? base.legs.length : 9;
+    for (const v of L) if (v.cout > .01 && (duree(v) <= d - Math.max(20, d * .06) || (duree(v) <= d + 20 && v.legs.length < k))) { r.push(v); d = Math.min(d, duree(v)); k = v.legs.length; }
+    while (r.length > 5) { let m = 1, pire = INF; for (let i = 1; i < r.length - 1; i++) { const x = (duree(r[i - 1]) - duree(r[i])) / Math.max(1, r[i].cout - r[i - 1].cout); if (x < pire) { pire = x; m = i; } } r.splice(m, 1); }
     return r;
   }
 
-  // Quoi faire, étape par étape. Au plus une solution de sécurité : on n'invite jamais à garder deux trajets concurrents.
-  function planifie(r, h, jour, payants, total) {
-    const S = r.solutions, de = t => S.find(x => x.type === t), og = de('ouigo'), att = S.find(x => x.type === 'attendre' || x.type === 'attendreproche'), base = S.find(x => x.type !== 'ouigo'), plan = [], pousse = (quoi, x) => plan.push({ quoi, ...x });
-    const ouvre = att && att.chance >= .15 ? att : null;
-    if (og && (!base || base.type !== 'gratuit' || S[0] === og)) pousse('ouigo', { v: og.v });
-    // Billet payant remboursable (TGV INOUI, Intercités) : il protège pendant qu'on attend une place à 0 €.
-    const filet = h.budget === 0 ? null : tri(payants.filter(v => v.legs.every(l => l.etat === 'libre' || l.etat === 'ferme') && !(h.budget > 0 && v.cout > h.budget)), total)[0], frais = filet ? 19 * filet.legs.filter(l => l.etat === 'ferme').length : 0;
-    const rentable = filet && filet.cout > frais + 8;
-    if (!base) { if (!og) pousse('rien'); }
-    else if (base.type === 'gratuit' || base.type === 'etape' || base.type === 'date' || base.type === 'proche') {
-      const v = base.v || (base.dates ? base.dates[0].v : base.voyages[0]);
-      pousse('reserver', { v, type: base.type, sol: base });
-      if (base.type === 'proche') pousse('finir', { sol: base });
-      pousse('confirmer', { v });
-      if (base.type !== 'gratuit' && ouvre) pousse('tenter', { att: ouvre, annuler: true });
-    } else if (base.type === 'attendre' || base.type === 'attendreproche') {
-      const x = att.voyages[0], sur = S.find(y => y.type === 'etape' || (y.type === 'date' && Math.abs(y.dates[0].jour - jour) <= (h.budget === 0 ? 30 : 2)) || y.type === 'gratuit');
-      if (x.part >= .2 && x.v.legs.some(l => l.etat === 'libre')) pousse('partiel', { v: x.v });
-      if (sur) pousse('securiser', { v: sur.v || (sur.dates ? sur.dates[0].v : sur.voyages[0]), type: sur.type });
-      else if (rentable) pousse('filet', { v: filet, frais });
-      pousse('tenter', { att, annuler: !!sur, frais: !sur && rentable ? frais : 0 });
-      if (att.type === 'attendreproche') pousse('finir', { sol: att });
-      if (!sur && !rentable) { const y = de('payant'); if (y) pousse('sinon', { v: y.voyages[0] }); else if (r.secours) pousse('sinon', { v: r.secours }); }
-    } else {
-      const v = base.v || base.voyages[0], rembourse = v.legs.every(l => l.etat === 'libre' || l.etat === 'ferme'), n = 19 * v.legs.filter(l => l.etat === 'ferme').length;
-      pousse('payer', { v, hors: base.hors, date: base.type === 'datepaye' ? base.date : null });
-      if (ouvre) pousse('tenter', { att: ouvre, frais: rembourse && v.cout > n + 8 ? n : 0, paye: true });
-    }
-    // 0 € obligatoire et rien de sûr ce jour-là : on donne quand même le prix du dernier recours.
-    if (h.budget === 0 && !r.gratuit.length && r.secours && !plan.some(x => x.quoi === 'sinon')) pousse('sinon', { v: r.secours });
-    return plan;
-  }
-
-  // Aller-retour : le conseil de chaque sens, et les dates voisines où tout est gratuit.
-  const principal = r => { for (const x of r.solutions) if (!['date', 'etape', 'proche', 'attendreproche', 'datepaye'].includes(x.type)) return x.v || x.voyages[0].v || x.voyages[0]; return null; };
-  function allerRetour(a, b, aller, retour, h1 = {}, h2 = {}) {
-    const r = { aller: conseil(a, b, aller, h1), combos: [] }, i = r.aller.jour;
-    if (i >= 0) {
-      // Pas de second départ à 0 € d'une même ville le même jour ; dans la journée, on repart après être arrivé.
-      const suite = v => ({ ...h2, pris: new Set(v.legs.filter(l => l.etat !== 'ter').map(cleVille)), apres: aller === retour ? Math.max(h2.apres || 0, v.t1 - i * J + 45) : h2.apres });
-      // Dans la journée : l'aller qui arrive le plus tôt, parmi ceux qui laissent un retour gratuit.
-      const bon = aller === retour && tri(r.aller.gratuit, v => v.t1).find(v => journee(b, a, i, 'gratuit', suite(v)).length);
-      if (bon) r.aller.gratuit.unshift(...r.aller.gratuit.splice(r.aller.gratuit.indexOf(bon), 1));
-      const v = r.aller.gratuit[0] || principal(r.aller);
-      if (v) h2 = suite(v);
-    }
-    r.retour = conseil(b, a, retour, h2);
-    const j = r.retour.jour;
-    if (i < 0 || j < 0) return r;
-    if (!(r.aller.gratuit.length && r.retour.gratuit.length)) {
-      const A = calendrier(a, b, r.aller.ref, h1, i - 3, i + 3), B = calendrier(b, a, r.retour.ref, h2, j - 3, j + 3);
-      for (const x of A) for (const y of B) if (y.v.t0 > x.v.t1 + 120 && x.gene < 70 && y.gene < 70 && !(x.jour === y.jour && x.v.legs.some(l => y.v.legs.some(m => cleVille(l) === cleVille(m))))) r.combos.push({ aller: x, retour: y, cout: decalage(x.jour - i) + decalage(y.jour - j) + x.gene + y.gene + 6 * Math.abs(y.jour - x.jour - j + i) });
-      r.combos = tri(r.combos, x => x.cout).slice(0, 3);
-    }
-    return r;
-  }
-
-  // Étape choisie : de a jusqu'à v, puis de v à b le jour voulu. Propose les jours où la suite est à 0 €.
-  function passePar(a, v, b, date, suite, h1 = {}, h2 = {}) {
-    const r = { debut: conseil(a, v, date, { ...h1, avant: 0 }), jours: [] }, i = r.debut.jour;
-    if (i < 0) return r;
-    const x = r.debut.gratuit[0] || principal(r.debut), arrive = x ? x.t1 : i * J + 720;
-    r.jours = calendrier(v, b, 0, { ...h1, apres: 0 }, i, i + 4).filter(y => y.v.t0 >= arrive + 120);
-    const j = suite && dates.indexOf(suite) >= i ? dates.indexOf(suite) : r.jours.length ? r.jours[0].jour : Math.min(dates.length - 1, i + 1);
-    const pris = j === i && x ? new Set(x.legs.filter(l => l.etat !== 'ter').map(cleVille)) : null;
-    r.date = dates[j];
-    r.sejour = null;
-    r.fin = conseil(v, b, dates[j], { ...h2, apres: j === i ? Math.max(h2.apres || 0, arrive - i * J + 120) : h2.apres, pris });
-    const y = r.fin.gratuit[0] || principal(r.fin);
-    if (x && y) r.sejour = y.t0 - x.t1;
-    return r;
-  }
-
-  // Villes où s'arrêter entre a et b, à 0 € de bout en bout, avec au moins 3 h sur place.
-  function escales(a, b, date, h = {}) {
-    const jour = dates.indexOf(date), F = atteint(a, jour, h), O = masque(a), C = masque(b), nom = g => ville[g] || G[g][0], exclu = new Set([...a, ...b].map(nom)), vues = new Map();
-    for (let j = jour; j <= jour + 2 && j < dates.length; j++) {
-      const R = profil(libresDu(j), () => true, [], b, j * J, j * J + J + 240).gares;
-      for (let g = 0; g < N; g++) if (F.arr[g] < INF && R[g] && !O[g] && !C[g] && !exclu.has(nom(g))) for (const e of R[g]) {
-        const sejour = e.dep - F.arr[g];
-        if (sejour < 180 || sejour > 2.6 * J || F.k[g] + e.n > TRAINS_MAX) continue;
-        const x = { nom: nom(g), sejour, date: dates[j], nuits: j - jour, poids: poids[g], cout: (F.arr[g] - F.dep[g] + e.arr - e.dep) / 60 + 3 * (j - jour) + (sejour < 300 ? 2 : 0) }, y = vues.get(x.nom);
-        if (!y || x.cout < y.cout) vues.set(x.nom, x);
-      }
-    }
-    return tri([...vues.values()], x => x.cout - 4 * Math.log(1 + x.poids)).slice(0, 8);
-  }
-
-  // Les jours autour d'une date : 0 € tout de suite, ou chance qu'une place s'ouvre.
-  function autour(a, b, date, besoin = {}, n = 3) {
-    const h = { ...besoin, P: reglage(besoin) }, jour = dates.indexOf(date), r = [];
-    for (let i = Math.max(aujourdhui(), jour - n, 0); i <= Math.min(dates.length - 1, jour + n); i++) {
-      const e = plusCourt(profil(libresDu(i), () => true, a, b, ...bornes(i, h)));
-      r.push({ date: dates[i], duree: e ? e.arr - e.dep : null, chance: e ? null : chances(a, b, i, h)?.chance ?? null });
-    }
-    return r;
-  }
-
-  // Où aller gratuitement ce jour-là, et avec un retour gratuit si une date de retour est donnée.
+  // ---------- Où aller à 0 € ----------
   const GRANDES = ['Paris', 'Lyon', 'Lille', 'Marseille', 'Montpellier', 'Avignon', 'Valence', 'Nîmes', 'Besançon', 'Mâcon', 'Belfort', 'Aix-en-Provence', 'Toulouse', 'Bordeaux', 'Nice', 'Saint-Étienne', 'Clermont-Ferrand'];
-  const ville = new Array(N), poids = new Float64Array(N);
+  const ville = new Array(N);
   for (const v of GRANDES) for (const g of gares(v)) ville[g] = v;
   const cleVille = l => l.jour + '|' + (ville[l.o] || G[l.o][0]);
-  for (const [, t, , , run] of p.trains) for (let b = run; b; b = Math.floor(b / 2)) if (b % 2) poids[T[t][1]]++;
-  function partout(a, date, retour, h1 = {}, h2 = {}) {
-    const { arr, dep, k } = atteint(a, dates.indexOf(date), h1);
-    let R = null;
-    if (retour) { const j = dates.indexOf(retour); R = profil(libresDu(j), () => true, [], a, ...bornes(j, h2)).gares; }
-    const villes = new Map(), chef = a[0];
-    for (let g = 0; g < N; g++) if (arr[g] < INF) {
-      const x = { nom: ville[g] || G[g][0], trains: k[g], duree: arr[g] - dep[g], poids: poids[g], km: km(chef, g) };
-      if (R) { const s = [g, ...liens[g].filter(l => l.type === 'à pied').map(l => l.a)].flatMap(i => R[i] || []).filter(e => e.dep > arr[g] + 120), e = plusCourt(s); if (!e || (date === retour && (e.n > 1 || k[g] > 1))) continue; x.retour = { trains: e.n, duree: e.arr - e.dep }; }
-      const y = villes.get(x.nom);
+  function partout(a, date, h = {}) {
+    const E = new Array(N), villes = new Map();
+    gratuits(tousLibres(), a, [], limites(dates.indexOf(date), h), null, E);
+    for (let g = 0; g < N; g++) if (E[g]) {
+      const x = { nom: ville[g] || G[g][0], trains: E[g].k, duree: E[g].t - E[g].s, poids: poids[g], km: km(a[0], g) }, y = villes.get(x.nom);
       if (y) { x.poids += y.poids; y.poids = x.poids; }
       if (!y || x.duree < y.duree) villes.set(x.nom, x);
     }
     // Les grandes villes d'abord ; un trajet lent pour sa distance recule dans la liste.
-    return tri([...villes.values()], x => -x.poids * Math.min(1, x.km / Math.max(30, x.duree + (x.retour?.duree || x.duree)) / 1.1));
+    return tri([...villes.values()].filter(x => x.km > 15), x => -x.poids * Math.min(1, x.km / Math.max(30, x.duree) / 1.1));
   }
 
   // Noms proposés à la saisie : les villes qui ont plusieurs gares, puis toutes les gares, celles desservies par MAX d'abord.
   function villes() {
-    const v = GRANDES, r = G.map((g, i) => [g[0], g[3]]).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'fr')).map(x => x[0]);
-    return [...new Set([...v.filter(x => gares(x).length), ...r])];
+    const r = G.map((g, i) => [g[0], poids[i]]).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'fr')).map(x => x[0]);
+    return [...new Set([...GRANDES.filter(x => gares(x).length), ...r])];
   }
 
-  return { maj: p.maj, releve: p.releve, heure: p.heure, dates, villes, nom: i => G[i][0], REDUCTION, gares, proches, ajoute, ajouteMemoire, journee, conseil, allerRetour, passePar, escales, autour, chances, calendrier, partout, duree, nuits, gene, valeur, cleVille,
-    prixTer: l => prixTer(l.o, l.d), date: t => iso(Math.floor(t / J)), memoire: () => mem };
+  return { maj: p.maj, releve: p.releve, heure: p.heure, dates, villes, nom: i => G[i][0], ville: i => ville[i] || G[i][0], REDUCTION, gares, proches, ajoute, ajouteMemoire, cherche, calendrier, chances, espoir, partout,
+    gratuits, utiles, voyage, echelle, tousLibres, trains, duree, nuits, gene, valeur, cleVille, km, limites, prixTer: l => prixTer(l.o, l.d), date: t => iso(Math.floor(t / J)), memoire: () => mem };
 }
 // Relit les places ouvertes à la source quand le relevé du site est en retard.
 // csv : date;train_no;origine_iata;destination_iata des trains ouverts, tel que la SNCF les publie. Renvoie null si le fichier ne convient pas.

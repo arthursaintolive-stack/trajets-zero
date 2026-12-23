@@ -1,6 +1,6 @@
 # Installer le site ailleurs que sur GitHub
 
-Le site est un simple dossier de 10 fichiers. Il marche chez n'importe quel hébergeur, sans base de données et sans logiciel à installer.
+Le site est un simple dossier de 11 fichiers. Il marche chez n'importe quel hébergeur, sans base de données et sans logiciel à installer.
 
 Vérifié le 23 décembre 2026 : copie propre du projet, construction en une commande, puis site ouvert sous une autre adresse avec GitHub bloqué.
 

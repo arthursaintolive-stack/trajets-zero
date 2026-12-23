@@ -1,73 +1,71 @@
 # Freemax
 
-Tes trajets à 0 € avec un abonnement MAX JEUNE, selon ton besoin. Quand il n'y en a pas, Freemax dit quoi faire.
+Voyage gratuitement avec TGV Max (abonnement MAX JEUNE), même au prix de gros détours. Quand il n'y a rien à 0 €, Freemax dit quoi faire.
 
 Site : https://arthursaintolive-stack.github.io/trajets-zero/
 Installer le site ailleurs que sur GitHub : [TRANSFERT.md](TRANSFERT.md)
 
-## Les besoins
+## Les trois réglages
 
-| Choix | Ce que fait le moteur |
-|---|---|
-| 0 € obligatoire | Aucun billet payant proposé : autre jour, nuit en route, gare voisine, place à guetter. Le prix du dernier recours est quand même donné. |
-| Jusqu'à 50, 100 ou 150 € | Plafond de prix. Plus le budget est haut, plus le temps gagné compte. Si rien ne rentre, il cherche un jour voisin. |
-| Le plus rapide | Les trajets courts d'abord. |
-| J'ai le temps | Longs trajets, détours et nuits en route acceptés. |
-| Étape dans une ville | Passe par la ville choisie, ou propose celles où l'on s'arrête à 0 €. |
-| Dates souples | Les jours voisins valent presque autant que la date demandée. |
-| Aller-retour, Horaires | Les deux sens, heures de départ et d'arrivée. |
+Ce sont les fenêtres du train, en haut de la page. Les résultats se mettent à jour dès qu'on en change un.
 
-Chaque réponse contient un plan « Quoi faire » : quoi réserver, quand regarder, quand confirmer, quoi faire si rien ne s'ouvre.
+| Réglage | Départ | Effet |
+|---|---|---|
+| Budget | 0 € | À 0 €, uniquement des trains gratuits. Au-dessus, des TER ou des billets payants complètent les trains gratuits, du moins cher au plus rapide. |
+| Temps | 24 h | Durée maximum du départ à l'arrivée, attentes et nuits comprises, jusqu'à 72 h. |
+| Changements | 3 | De 0 à 5, car MAX limite à 6 réservations. |
 
 ## Comment il trouve
 
-- **Trajets à 0 €** : toutes les combinaisons du jour (6 trains au plus), autres dates, nuit en route, gares voisines.
-- **Chances** : il rejoue, sur le trajet demandé, les places ouvertes ces dernières semaines. Les journées semblables et récentes comptent plus.
-- **Moments** : il repère seul quand les places s'ouvrent. Depuis le 11 décembre 2026, c'est entre la veille et le matin du départ.
-- **Classement** : chaque solution a un coût en euros (prix, heures perdues, changements, nuits, jours de décalage), réglé selon le besoin.
+- **Gros détours** : il suit tous les trains à 0 € sur plusieurs jours et garde, dans chaque gare, le meilleur départ possible. Attendre longtemps, dormir en route ou repartir en arrière est permis.
+- **Petits prix** : la même recherche avec tous les trains et tous les TER, pour payer le moins possible.
+- **Chances** : s'il n'y a encore rien à 0 €, il rejoue sur ce trajet les places vraiment ouvertes ces dernières semaines, dans les limites choisies. Les jours semblables et récents comptent plus.
+- **Quoi faire** : guetter une place, changer de jour, accepter plus de temps ou un changement de plus, payer un peu, vérifier un OUIGO, viser une gare voisine. Au plus quatre pistes, la meilleure d'abord.
 - **Règles MAX** : 6 réservations au plus, jamais deux billets à 0 € dans le même train, un seul départ à 0 € par jour depuis une même ville.
 
 ## Résultats mesurés
 
-320 recherches au hasard sur les places du 23 décembre 2026, ancien moteur puis nouveau :
+Avec du temps, le gratuit devient la règle. Trajets au hasard entre une quarantaine de villes, places réellement ouvertes les trois derniers matins avant le départ :
 
-| | Avant | Maintenant |
+| À 0 € | Hors vacances (4 au 17 décembre 2026, 542 trajets) | Vacances (18 au 23 décembre 2026, 330 trajets) |
 |---|---|---|
-| Solution sûre à 0 € (jour demandé, autre jour, nuit en route, gare voisine) | 26 % | 49 % |
-| Rien à 0 €, même à guetter | 41 % | 14 % |
-| Solution sûre à moins de 50 € | 72 % | 86 % |
+| Train direct seulement | 20 % | 10 % |
+| 8 h et 1 changement au plus | 65 % | 19 % |
+| 12 h et 3 changements au plus | 84 % | 26 % |
+| 24 h et 3 changements au plus | 94 % | 33 % |
 
-Recherches rejouées sur le passé, une quarantaine de villes : aurait-on pu voyager gratuitement le jour voulu ?
+Chance annoncée quand rien n'est encore ouvert, 24 h et 3 changements : 72 % hors vacances (77 % constatés), 24 % en vacances (28 % constatés).
 
-| | Hors vacances (3 au 17 décembre 2026) | Vacances (18 au 22 décembre 2026) |
-|---|---|---|
-| Train direct, en cherchant une fois | 14 % | 4 % |
-| Avec correspondances, en cherchant une fois | 52 % | 6 % |
-| En revenant aux moments conseillés | 77 % | 17 % |
-| En revenant tous les matins | 84 % | 21 % |
+300 trajets au hasard sur les places du 23 décembre 2026, jour demandé, 24 h et 3 changements au plus :
 
-Pour refaire la mesure : `node tests/mesure.js public 130`
+| Prix du trajet | 0 € | 10 € au plus | 20 € au plus | 30 € au plus |
+|---|---|---|---|---|
+| Moteur précédent | 16 % | 22 % | 40 % | 53 % |
+| Moteur actuel | 21 % | 27 % | 52 % | 67 % |
+
+Pour refaire la première mesure : `node tests/mesure.js public 60`
 
 ## Fichiers
 
-- `index.html`, `page.js`, `moteur.js`, `config.js` : l'habillage, l'affichage, la recherche (faite dans le navigateur) et l'adresse des données
-- `archivo.woff2` : police Archivo, licence OFL (`archivo-licence.txt`)
+- `index.html`, `page.js` : la page et ce qu'elle affiche
+- `moteur.js` : la recherche, faite dans le navigateur ; `travail.js` la fait tourner à l'écart de la page, qui reste fluide
+- `config.js` : l'adresse des données
+- `nunito-sans.woff2` : police libre (licence OFL, `nunito-sans-licence.txt`), utilisée quand l'appareil n'a pas Avenir, la police de la SNCF. Avenir est payante : ne pas l'ajouter au dossier sans licence.
+- `icone.png` : le logo, pour l'écran d'accueil et l'onglet. Le logo de la page est dessiné dans `index.html`.
 - `scripts/construire.py` : construit le site complet dans un dossier, en une commande
 - `scripts/maj.py`, `scripts/archive.py`, `scripts/rejeu.py` : relevé quotidien, archive du jour, mémoire des ouvertures
-- `tests/controle.js` : 150 recherches au hasard avant chaque publication ; si un trajet est faux, rien n'est publié
+- `tests/controle.js` : 140 recherches au hasard avant chaque publication ; si un trajet est faux, rien n'est publié
 - `.github/workflows/places.yml` : lance le tout chaque matin
 
 Les données du jour sont dans la branche `data`, les relevés passés (150 jours) dans la branche `historique`.
-
-Pour mettre le logo : ajoute `logo.png` et remplace la ligne indiquée en haut de `index.html`.
 
 ## Limites
 
 - Places relevées une fois par jour, vers 6 h 23. Celles des OUIGO ne sont pas publiées.
 - Si la mise à jour de GitHub a du retard, la page relit les places du jour directement à la SNCF. La page affiche toujours la date du relevé. Pour lancer la mise à jour à la main : onglet « Actions », « Mise à jour des places », puis « Run workflow ».
 - SNCF Connect n'accepte pas de lien avec le trajet déjà rempli : le bouton copie la recherche et ouvre la page de réservation.
-- Prix : estimés entre le minimum et le maximum publiés. Prix des TER estimés d'après la distance.
-- Les chances sont des estimations, trop optimistes au début des vacances (34 % annoncés, 16 % constatés).
+- Prix : estimés entre le minimum et le maximum publiés. Prix des TER estimés d'après la distance. Un ticket de métro, de tram ou de bus entre deux gares n'est pas compté.
+- Les chances sont des estimations. Au tout début des vacances, avant d'en avoir revu les premiers jours, elles sont volontairement réduites.
 - Vacances et ponts : dates à prolonger après l'été 2027 dans `scripts/rejeu.py`.
 - Freemax ne réserve et ne vend rien.
 
