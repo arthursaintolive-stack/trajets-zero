@@ -1,10 +1,16 @@
 name: Mise à jour des places
 on:
-  schedule: # heure UTC ; le relevé SNCF paraît vers 6 h 23, heure de Paris. Sans nouveau relevé, rien n'est publié.
-    - cron: "41 4 * * *"
-    - cron: "41 5 * * *"
-    - cron: "11 6 * * *"
-    - cron: "41 7 * * *"
+  # Heure UTC ; le relevé SNCF paraît vers 6 h 23, heure de Paris. GitHub saute parfois des passages : il y en a donc plusieurs.
+  # Sans nouveau relevé, le passage s'arrête tout de suite et rien n'est publié.
+  schedule:
+    - cron: "33 4 * * *"
+    - cron: "52 4 * * *"
+    - cron: "33 5 * * *"
+    - cron: "52 5 * * *"
+    - cron: "13 6 * * *"
+    - cron: "37 6 * * *"
+    - cron: "17 7 * * *"
+    - cron: "47 8 * * *"
     - cron: "41 11 * * *"
     - cron: "41 16 * * *"
   workflow_dispatch:

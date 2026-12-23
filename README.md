@@ -42,6 +42,7 @@ Les données du jour sont dans la branche `data`, les relevés passés (150 jour
 ## Limites
 
 - Places relevées une fois par jour, vers 6 h 23. Celles des OUIGO ne sont pas publiées.
+- GitHub lance parfois la mise à jour en retard, ou pas du tout. La page affiche toujours la date du relevé. Pour la lancer à la main : onglet « Actions », « Mise à jour des places », puis « Run workflow ».
 - Prix : minimum et maximum publiés, pas le prix du jour. Prix des TER estimés d'après la distance.
 - Les chances sont des estimations. Un changement de politique de la SNCF les fausse pendant quelques jours.
 - Vacances et ponts : dates à prolonger après l'été 2027 dans `scripts/rejeu.py`.
