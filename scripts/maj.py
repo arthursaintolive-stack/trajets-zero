@@ -24,14 +24,14 @@ def lire(nom, local):
         b = open(os.path.join(local, nom), "rb").read()
         return gzip.decompress(b) if nom.endswith(".gz") else b
     req = urllib.request.Request(SOURCES[nom], headers={"User-Agent": "trajets-zero"})
-    for essai in range(3):
+    for essai in range(6):  # le serveur de la SNCF ne répond pas toujours : on insiste, sans attendre trop longtemps à chaque fois
         try:
-            with urllib.request.urlopen(req, timeout=300) as r:
+            with urllib.request.urlopen(req, timeout=75) as r:
                 return r.read()
         except OSError:
-            if essai == 2:
+            if essai == 5:
                 raise
-            time.sleep(20)
+            time.sleep(15 * (essai + 1))
 
 
 def heure_releve(local):
