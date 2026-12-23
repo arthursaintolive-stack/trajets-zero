@@ -35,7 +35,7 @@ function verifie(v, quoi, h = {}) {
 const noms = ['Paris', 'Lille', 'Lyon', 'Marseille', 'Rennes', 'Nantes', 'Bordeaux', 'Toulouse', 'Strasbourg', 'Nice', 'Montpellier', 'Grenoble', 'Dijon', 'Nancy', 'Metz', 'Reims', 'Le Mans', 'Brest', 'Quimper', 'Auray', 'La Rochelle', 'Bayonne', 'Pau', 'Perpignan', 'Nîmes', 'Avignon', 'Toulon', 'Annecy', 'Chambéry', 'Mulhouse', 'Besançon', 'Limoges', 'Clermont-Ferrand', 'Albertville', 'Amiens', 'Caen', 'Rouen', 'Orléans', 'Saint-Étienne', 'Tours', 'Dunkerque', 'Gap'].map(n => [n, M.gares(n)]);
 for (const [n, g] of noms) if (!g.length) faute('ville inconnue ' + n);
 let g = Number(p.releve.replace(/-/g, '')) % 2147483647; const al = n => { g = g * 48271 % 2147483647; return g % n; };
-const temps = [], bilan = {}, parBesoin = {}; let sans = 0, faites = 0;
+const temps = [], bilan = {}, reste = []; let sans = 0, faites = 0;
 // Chaque solution doit être faisable, conforme au besoin choisi, et le plan « Quoi faire » ne doit jamais être vide.
 const zero = v => v.legs.every(l => l.etat === 'libre'), PLAN = ['ouigo', 'reserver', 'finir', 'confirmer', 'tenter', 'partiel', 'securiser', 'filet', 'payer', 'sinon', 'rien'];
 function verifieConseil(r, h, j, quoi) {
@@ -54,7 +54,7 @@ function verifieConseil(r, h, j, quoi) {
   }
   if (!r.plan.length) faute(quoi + ', aucun conseil');
   for (const x of r.plan) if (!PLAN.includes(x.quoi)) faute(quoi + ', étape inconnue ' + x.quoi);
-  if (!r.solutions.length && !h.apres && !h.avant) { sans++; if (process.env.DETAIL) console.log('  sans solution :', quoi, '| plan', r.plan.map(x => x.quoi).join(',')); }
+  if (!r.solutions.length && !h.apres && !h.avant) { sans++; if (h.budget !== 0) reste.push(quoi); if (process.env.DETAIL) console.log('  sans solution :', quoi, '| plan', r.plan.map(x => x.quoi).join(',')); }
 }
 // Aller-retour : repartir après être arrivé, et un seul départ à 0 € par jour depuis une même ville.
 function verifieAR(r) {
@@ -84,7 +84,9 @@ for (let i = 0; i < +nb; i++) {
   temps.push(performance.now() - t); faites++;
 }
 if (p.dates.slice(0, 7).reduce((s, d) => s + M.partout(M.gares('Paris'), d).length, 0) < 10) faute('presque aucune destination depuis Paris cette semaine');
-if (sans > faites * .02) faute(`${sans} recherches sans aucune solution sur ${faites}`);
+// En « 0 € obligatoire », ne rien trouver est parfois la bonne réponse. Avec un billet payant possible, ce n'est pas normal.
+if (reste.length > 1 + faites * .01) faute(`${reste.length} recherches sans aucune solution, même payante : ${reste.slice(0, 3).join(' ; ')}`);
+if (sans > 3 + faites * .06) faute(`${sans} recherches sans aucune solution sur ${faites}`);
 temps.sort((x, y) => x - y);
 console.log(`${faites} recherches, ${libres} trains avec place. Réponses :`, bilan, `sans solution : ${sans}. Temps médian ${temps[faites >> 1].toFixed(0)} ms, maximum ${temps[faites - 1].toFixed(0)} ms.`);
 if (fautes.length) { console.error(`${fautes.length} problème(s) :\n- ` + fautes.slice(0, 12).join('\n- ')); process.exit(1); }
