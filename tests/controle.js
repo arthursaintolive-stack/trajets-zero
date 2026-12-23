@@ -18,6 +18,7 @@ if (ter.courses.length < 5000) avertis(`peu de TER (${ter.courses.length})`);
 (libres === 0 ? faute : libres < 300 ? avertis : () => {})(`peu de places ouvertes (${libres})`);
 if (p.mode === 'secours') avertis('mode secours : horaires complets indisponibles, gares, OUIGO et TER repris du dernier relevé publié');
 if (mem.releve !== p.releve) faute('trains.json et rejeu.json ne viennent pas du même relevé');
+if ((mem.jours || []).length < 7) avertis(`mémoire des ouvertures courte (${(mem.jours || []).length} jours) : historique perdu ? Les chances affichées sont moins sûres`);
 if (p.trains.some(t => !p.trajets[t[1]] || t[3] <= t[2])) faute('train sans trajet ou arrivé avant de partir');
 
 // 2. Un trajet : horaires possibles, règles MAX, limites. vise : les trains fermés comptent comme des places à 0 € à guetter.
