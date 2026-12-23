@@ -34,6 +34,18 @@ def lire(nom, local):
             time.sleep(20)
 
 
+def heure_releve(local):
+    """Date et heure auxquelles la SNCF a publié ces places."""
+    if local:
+        return None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(SNCF + "tgvmax", headers={"User-Agent": "trajets-zero"}), timeout=60) as r:
+            m = json.load(r)["metas"]["default"]
+            return m.get("data_processed") or m.get("modified")
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 def lignes(octets):
     return csv.DictReader(io.StringIO(octets.decode("utf-8-sig"), newline=""), delimiter=";")
 
@@ -57,6 +69,7 @@ def nom_propre(s):
 
 def main(sortie, historique, local=None, publie=None):
     """Renvoie False si le relevé est le même que celui du fichier publie."""
+    heure = heure_releve(local)
     brut = lire("tgvmax.csv.gz", local)
     empreinte = hashlib.sha256(brut).hexdigest()[:16]
     if publie and os.path.exists(publie) and json.load(open(publie, encoding="utf-8")).get("empreinte") == empreinte:
@@ -204,7 +217,7 @@ def main(sortie, historique, local=None, publie=None):
 
     ecrire = lambda n, o: json.dump(o, open(os.path.join(sortie, n), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     ecrire("trains.json", {
-        "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "empreinte": empreinte, "dates": dates,
+        "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "heure": heure, "empreinte": empreinte, "dates": dates,
         "gares": [[*infos[u], int(u in max_uic), u] for u in ordre], "trajets": [t[1:] for t in trajets.values()],
         "trains": sortie_trains, "pieds": pieds, "vagues": []})
     ecrire("rejeu.json", memoire)
@@ -213,6 +226,12 @@ def main(sortie, historique, local=None, publie=None):
         "courses": [[*k, b] for k, b in courses.items()]})
     print(len(places), "lignes MAX,", sum(1 for t in sortie_trains if t[5] > 0), "trains avec place,", len(ouigo), "trajets OUIGO,",
           len(courses), "TER,", len(ordre), "gares,", len(pieds), "liaisons à pied,", len(memoire["jours"]), "jours rejouables")
+    total, ouverts = collections.Counter(), collections.Counter()
+    for l in places:
+        i = rang[l["date"][:10]]
+        total[i] += 1
+        ouverts[i] += l["od_happy_card"].strip().upper() == "OUI"
+    print("relevé du", releve, "publié à", heure, "| part ouverte par jour (%) :", " ".join(str(round(100 * ouverts[i] / total[i])) for i in range(12)))
     print("gares non reconnues :", dict(inconnus.most_common(12)), "| codes :", len(code))
     return True
 

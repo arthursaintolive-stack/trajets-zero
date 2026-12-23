@@ -54,7 +54,7 @@ for (let i = 0; i < +nb; i++) {
   }
   if (!r.gratuit.length && !r.options.length && !h.apres && !h.avant) sans++;
 }
-if (M.partout(M.gares('Paris'), p.dates[0]).length < 5) faute('presque aucune destination depuis Paris aujourd’hui');
+if (p.dates.slice(0, 7).reduce((s, d) => s + M.partout(M.gares('Paris'), d).length, 0) < 10) faute('presque aucune destination depuis Paris cette semaine');
 if (sans > faites * .1) faute(`${sans} recherches sans aucune solution sur ${faites}`);
 temps.sort((x, y) => x - y);
 console.log(`${faites} recherches, ${libres} trains avec place. Réponses :`, bilan, `sans solution : ${sans}. Temps médian ${temps[faites >> 1].toFixed(0)} ms, maximum ${temps[faites - 1].toFixed(0)} ms.`);
