@@ -1,12 +1,13 @@
 """Relevé quotidien : télécharge les données ouvertes SNCF et écrit les fichiers lus par le site.
 
 Usage : python3 scripts/maj.py dossier_sortie dossier_historique [dossier_local]
-  trains.json : trains TGV INOUI, Intercités et OUIGO, places MAX ouvertes, prix, chances d'ouverture
+  trains.json : trains TGV INOUI, Intercités et OUIGO, places MAX ouvertes, prix
   ter.json : trains et cars TER
+  rejeu.json : ouvertures de places des dernières semaines
 """
-import collections, csv, datetime, gzip, io, json, math, os, re, sys, urllib.request, zipfile
+import collections, csv, datetime, gzip, hashlib, io, json, math, os, re, sys, time, urllib.request, zipfile
 sys.path.insert(0, os.path.dirname(__file__))
-import archive, chances
+import archive, rejeu
 
 SNCF = "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/"
 SOURCES = {
@@ -23,8 +24,14 @@ def lire(nom, local):
         b = open(os.path.join(local, nom), "rb").read()
         return gzip.decompress(b) if nom.endswith(".gz") else b
     req = urllib.request.Request(SOURCES[nom], headers={"User-Agent": "trajets-zero"})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        return r.read()
+    for essai in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                return r.read()
+        except OSError:
+            if essai == 2:
+                raise
+            time.sleep(20)
 
 
 def lignes(octets):
@@ -48,8 +55,13 @@ def nom_propre(s):
     return " ".join(m.capitalize() if m.isupper() and len(m) > 3 and m != "TGV" else m for m in s.split())
 
 
-def main(sortie, historique, local=None):
-    places = list(lignes(lire("tgvmax.csv.gz", local)))
+def main(sortie, historique, local=None, publie=None):
+    """Renvoie False si le relevé est le même que celui du fichier publie."""
+    brut = lire("tgvmax.csv.gz", local)
+    empreinte = hashlib.sha256(brut).hexdigest()[:16]
+    if publie and os.path.exists(publie) and json.load(open(publie, encoding="utf-8")).get("empreinte") == empreinte:
+        return False
+    places = list(lignes(brut))
     if len(places) < 100000:
         sys.exit(f"Relevé incomplet ({len(places)} lignes) : anciens fichiers conservés.")
     dates = sorted({l["date"][:10] for l in places})
@@ -145,10 +157,14 @@ def main(sortie, historique, local=None):
     os.makedirs(sortie, exist_ok=True)
     os.makedirs(historique, exist_ok=True)
     archive.ecrire(os.path.join(historique, releve + ".json.gz"), releve, arch)
-    for vieux in sorted(os.listdir(historique))[:-75]:
+    for vieux in sorted(f for f in os.listdir(historique) if f.endswith(".json.gz"))[:-150]:
         os.remove(os.path.join(historique, vieux))
-    chance, vagues = chances.calculer(historique)
-    sortie_trains = [[n, t, dep, arr, run, op, *([chance(c)] if chance else [])] for (n, t, dep, arr), (run, op, c) in grille.items()]
+    sortie_trains, ligne, poids = [], {}, {}
+    for (n, t, dep, arr), (run, op, c) in grille.items():
+        if poids.get(c, 0) < run.bit_count():
+            ligne[c], poids[c] = len(sortie_trains), run.bit_count()
+        sortie_trains.append([n, t, dep, arr, run, op])
+    memoire = rejeu.calculer(historique, releve, ligne)
     ouigo = {}
     for t, a in arrets.items():
         if "OUIGO" in a[0][4]:
@@ -188,15 +204,17 @@ def main(sortie, historique, local=None):
 
     ecrire = lambda n, o: json.dump(o, open(os.path.join(sortie, n), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     ecrire("trains.json", {
-        "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "dates": dates,
+        "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "empreinte": empreinte, "dates": dates,
         "gares": [[*infos[u], int(u in max_uic), u] for u in ordre], "trajets": [t[1:] for t in trajets.values()],
-        "trains": sortie_trains, "pieds": pieds, "vagues": vagues})
+        "trains": sortie_trains, "pieds": pieds, "vagues": []})
+    ecrire("rejeu.json", memoire)
     ecrire("ter.json", {
         "suites": [list(s) for s in suites], "profils": [list(p) for p in profils],
         "courses": [[*k, b] for k, b in courses.items()]})
     print(len(places), "lignes MAX,", sum(1 for t in sortie_trains if t[5] > 0), "trains avec place,", len(ouigo), "trajets OUIGO,",
-          len(courses), "TER,", len(ordre), "gares,", len(pieds), "liaisons à pied, vagues", vagues)
+          len(courses), "TER,", len(ordre), "gares,", len(pieds), "liaisons à pied,", len(memoire["jours"]), "jours rejouables")
     print("gares non reconnues :", dict(inconnus.most_common(12)), "| codes :", len(code))
+    return True
 
 
 if __name__ == "__main__":

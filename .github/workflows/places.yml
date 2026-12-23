@@ -1,12 +1,16 @@
 name: Mise à jour des places
 on:
-  schedule: # heure UTC ; le relevé SNCF paraît vers 5 h 25 UTC
+  schedule: # heure UTC ; le relevé SNCF paraît vers 6 h 23, heure de Paris. Sans nouveau relevé, rien n'est publié.
+    - cron: "41 4 * * *"
     - cron: "41 5 * * *"
+    - cron: "11 6 * * *"
     - cron: "41 7 * * *"
+    - cron: "41 11 * * *"
+    - cron: "41 16 * * *"
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["scripts/**", ".github/workflows/places.yml"]
+    paths: ["scripts/**", "tests/**", "moteur.js", "config.js", "index.html", ".github/workflows/places.yml"]
 permissions:
   contents: write
 concurrency: places
@@ -16,21 +20,37 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Récupère l'historique des places
+      - name: Récupère l'historique et les données en ligne
         run: |
-          mkdir -p "$RUNNER_TEMP/historique"
-          git fetch -q --depth 1 origin historique
-          git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/historique"
-      - name: Relevé du jour
-        run: python3 scripts/maj.py "$RUNNER_TEMP/data" "$RUNNER_TEMP/historique"
+          mkdir -p "$RUNNER_TEMP/historique" "$RUNNER_TEMP/publie"
+          git fetch -q --depth 1 origin historique && git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/historique"
+          git fetch -q --depth 1 origin data && git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/publie"
+      # Construit le site complet et le contrôle. En cas de problème, les données en ligne ne changent pas.
+      - name: Construit et contrôle le site
+        id: site
+        run: |
+          python3 scripts/construire.py "$RUNNER_TEMP/site" "$RUNNER_TEMP/historique" ${{ github.event_name == 'schedule' && '--si-nouveau "$RUNNER_TEMP/publie/trains.json"' || '' }}
+          if [ -f "$RUNNER_TEMP/site/trains.json" ]; then
+            echo "neuf=oui" >> "$GITHUB_OUTPUT"
+            mkdir -p "$RUNNER_TEMP/data" && cp "$RUNNER_TEMP"/site/{trains,ter,rejeu}.json "$RUNNER_TEMP/data/"
+          fi
       # Les branches "data" et "historique" ne gardent que leur dernier état (un seul commit).
       - name: Publie les données
+        if: steps.site.outputs.neuf == 'oui'
         run: |
           publie() {
             export GIT_INDEX_FILE="$RUNNER_TEMP/index-$1"
             git --work-tree="$2" add -A .
-            commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$(git write-tree)" -m "$1 du $(date -u +%F)")
-            git push -qf origin "$commit:refs/heads/$1"
+            commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$(git write-tree)" -m "Relevé du $(date -u +%F)")
+            git push -f origin "$commit:refs/heads/$1"
           }
           publie data "$RUNNER_TEMP/data"
           publie historique "$RUNNER_TEMP/historique"
+      # Le site entier, prêt à déposer chez un autre hébergeur (onglet Actions, bas de la page).
+      - name: Garde une copie complète du site
+        if: steps.site.outputs.neuf == 'oui'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-complet
+          path: ${{ runner.temp }}/site
+          retention-days: 7

@@ -1,23 +1,50 @@
 # trajets-zero
 
-Trouver des trains à 0 € avec un abonnement MAX JEUNE. Quand il n'y en a pas : la solution la moins chère, les chances qu'une place s'ouvre, ou une autre date gratuite.
+Trouver des trains à 0 € avec un abonnement MAX JEUNE, aller et retour. Quand il n'y en a pas encore : quoi faire, dans l'ordre d'intérêt.
 
 Site : https://arthursaintolive-stack.github.io/trajets-zero/
+Installer le site ailleurs que sur GitHub : [TRANSFERT.md](TRANSFERT.md)
 
-## Fonctionnement
+## Ce que fait le moteur
 
-- `index.html` : la page
-- `moteur.js` : la recherche, faite dans le navigateur (6 trains maximum)
-- `scripts/maj.py` : le relevé quotidien (places MAX, prix, horaires TER et OUIGO)
-- `scripts/chances.py` : la chance qu'une place s'ouvre, d'après les relevés passés
-- `.github/workflows/places.yml` : lance le relevé chaque matin
+- **Trajets à 0 €** : toutes les combinaisons du jour (6 trains au plus), autres dates, une nuit en route, aller-retour, villes accessibles avec un retour gratuit.
+- **Chances** : le site rejoue, sur le trajet demandé, les places ouvertes ces dernières semaines. Les journées semblables (jour de la semaine, vacances) et récentes comptent plus.
+- **Moments** : il repère tout seul quand les places s'ouvrent. Jusqu'au 10 décembre 2026, c'était 3 jours avant le départ. Depuis le 11, c'est entre la veille et le matin du départ.
+- **Classement** : chaque solution a un coût en euros (prix, 6 € par heure perdue, changements, correspondances serrées, nuits, jours de décalage). La plus utile est affichée en premier.
+- **Règles MAX** : 6 réservations au plus, jamais deux billets à 0 € dans le même train.
 
-Le résultat est rangé dans la branche `data`, et les relevés passés (75 jours) dans la branche `historique`.
+## Résultats mesurés
+
+Recherches rejouées sur le passé, entre une quarantaine de villes : aurait-on pu voyager gratuitement ?
+
+| | Hors vacances (3 au 17 décembre 2026) | Vacances (18 au 22 décembre 2026) |
+|---|---|---|
+| Train direct, en cherchant une fois | 14 % | 4 % |
+| Avec correspondances, en cherchant une fois | 52 % | 6 % |
+| En revenant aux moments conseillés | 77 % | 17 % |
+| En revenant tous les matins | 84 % | 21 % |
+| Recherches testées | 1 281 | 672 |
+
+Chance annoncée quand rien n'est libre, hors vacances : 66 % en moyenne, constaté 68 %. Au tout début des vacances, le site a été trop optimiste (34 % annoncés, 16 % constatés).
+
+Pour refaire la mesure : `node tests/mesure.js public 130`
+
+## Fichiers
+
+- `index.html`, `moteur.js`, `config.js` : la page, la recherche (faite dans le navigateur) et l'adresse des données
+- `scripts/construire.py` : construit le site complet dans un dossier, en une commande
+- `scripts/maj.py`, `scripts/archive.py`, `scripts/rejeu.py` : relevé quotidien, archive du jour, mémoire des ouvertures
+- `tests/controle.js` : 150 recherches au hasard avant chaque publication ; si un trajet est faux, rien n'est publié
+- `.github/workflows/places.yml` : lance le tout chaque matin
+
+Les données du jour sont dans la branche `data`, les relevés passés (150 jours) dans la branche `historique`.
 
 ## Limites
 
-- Places relevées une fois par jour. Celles des OUIGO ne sont pas publiées.
-- Prix : minimum et maximum publiés, pas le prix du jour. Pas de prix pour les TER.
+- Places relevées une fois par jour, vers 6 h 23. Celles des OUIGO ne sont pas publiées.
+- Prix : minimum et maximum publiés, pas le prix du jour. Prix des TER estimés d'après la distance.
+- Les chances sont des estimations. Un changement de politique de la SNCF les fausse pendant quelques jours.
+- Vacances et ponts : dates à prolonger après l'été 2027 dans `scripts/rejeu.py`.
 - Le site ne réserve et ne vend rien.
 
 ## Données

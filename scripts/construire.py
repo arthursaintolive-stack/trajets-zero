@@ -1,0 +1,46 @@
+"""Construit le site complet dans un dossier prêt à être mis en ligne n'importe où.
+
+Usage : python3 scripts/construire.py [dossier_site] [dossier_historique] [--local dossier] [--si-nouveau trains.json]
+À lancer chaque matin après 6 h 30, heure de Paris. Il faut Python 3.10 ou plus, sans rien installer d'autre.
+Si Node est présent, le résultat est contrôlé avant de remplacer les fichiers en ligne.
+"""
+import argparse, os, shutil, subprocess, sys
+ICI = os.path.dirname(os.path.abspath(__file__))
+RACINE = os.path.dirname(ICI)
+sys.path.insert(0, ICI)
+import maj
+
+PAGE = ["index.html", "moteur.js", "config.js", "icone.png"]
+DONNEES = ["trains.json", "ter.json", "rejeu.json"]
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("site", nargs="?", default="public")
+    a.add_argument("historique", nargs="?", default="historique")
+    a.add_argument("--local", help="dossier contenant déjà les fichiers SNCF (pour les essais)")
+    a.add_argument("--si-nouveau", dest="publie", help="trains.json déjà en ligne : ne rien faire si le relevé n'a pas changé")
+    o = a.parse_args()
+    neuf = os.path.join(o.site, ".nouveau")
+    shutil.rmtree(neuf, ignore_errors=True)
+    os.makedirs(neuf)
+    try:
+        if not maj.main(neuf, o.historique, o.local, o.publie):
+            print("Relevé déjà en ligne : rien à faire.")
+            return
+        if shutil.which("node"):
+            if subprocess.run(["node", os.path.join(RACINE, "tests", "controle.js"), neuf]).returncode:
+                sys.exit("Contrôle raté : les fichiers en ligne ne sont pas remplacés.")
+        else:
+            print("Node absent : pas de contrôle automatique.")
+        for f in PAGE:
+            shutil.copy(os.path.join(RACINE, f), os.path.join(neuf, f))
+        for f in DONNEES + PAGE:
+            os.replace(os.path.join(neuf, f), os.path.join(o.site, f))
+        print("Site prêt dans", os.path.abspath(o.site))
+    finally:
+        shutil.rmtree(neuf, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
