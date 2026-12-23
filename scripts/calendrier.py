@@ -168,9 +168,10 @@ def affluence(releve, ancien=None, local=None, avant=220, apres=120):
     debut, fin = r - avant * J, r + apres * J
     vac, source, officielles = vacances(ancien, local)
     plages = list(vac)
+    longues = [p for p in vac if (p[1] - p[0]).days >= 7]
     for y in range(annee(debut), annee(fin) + 1):
-        if y not in officielles:
-            plages += estimation(y)
+        if y not in officielles:  # année pas encore publiée en entier (souvent l'été de fin d'année) : on complète seulement ce qui manque
+            plages += [p for p in estimation(y) if not any(a <= p[1] + 21 * J and b >= p[0] - 21 * J for a, b in longues)]
     plages = [[a - J, b + J] for a, b in fusionne(plages)]  # le vendredi du départ et le jour de la reprise
     for a in range(debut.year, fin.year + 1):
         plages += [autour_ferie(f) for f in feries(a)]
