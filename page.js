@@ -14,9 +14,9 @@ let V = [], DATES = [], cartes = [], attentes = [], lance = 0, montre = false, d
 
 // ---------- Dialogue avec le moteur ----------
 let appel, numero = 0;
-const attendus = new Map(), charge = n => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = n + '?v=12'; s.onload = ok; s.onerror = ko; document.head.append(s); });
+const attendus = new Map(), charge = n => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = n + '?v=13'; s.onload = ok; s.onerror = ko; document.head.append(s); });
 try {
-  const w = new Worker('travail.js?v=12');
+  const w = new Worker('travail.js?v=13');
   w.onmessage = ({ data: d }) => { const x = attendus.get(d.id); attendus.delete(d.id); if (x) 'erreur' in d ? x.ko(d.erreur) : x.ok(d.ok); };
   w.onerror = () => { for (const x of attendus.values()) x.ko({ message: 'moteur' }); attendus.clear(); };
   appel = m => new Promise((ok, ko) => { const id = ++numero; attendus.set(id, { ok, ko }); w.postMessage({ ...m, id }); });
@@ -70,7 +70,7 @@ function ferme() { $('choix')?.remove(); for (const i of ['de', 'vers']) { $(i).
 function prend(champ, x) { champ.value = x; ferme(); garde(); if (champ.id === 'de' && !$('vers').value) $('vers').focus(); else { champ.blur(); if (montre) cherche(); } }
 for (const i of ['de', 'vers']) {
   const c = $(i);
-  c.addEventListener('focus', () => setTimeout(() => c.select(), 0));
+  c.addEventListener('focus', () => { const v = c.value; if (v) setTimeout(() => { if (c.value === v) c.select(); }, 0); }); // un nom déjà écrit se remplace d'un coup
   c.addEventListener('input', () => propose(c));
   c.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== c && c.parentNode.querySelector('.choix')) ferme(); }, 200));
   c.parentNode.addEventListener('mousedown', e => { if (e.target.closest('.choix')) e.preventDefault(); }); // garde le curseur dans le champ
@@ -175,13 +175,14 @@ async function chances(J, q) {
     const e = document.querySelector(`[data-j="${x.date}"]`); if (e) e.textContent = c == null || c < .03 ? '–' : Math.max(5, Math.min(95, Math.round(c * 20) * 5)) + '\u00a0%';
   }
 }
+const haut = () => $('main').scrollIntoView({ block: 'start', behavior: CALME ? 'auto' : 'smooth' });
 async function cherche(defile) {
   const q = { de: $('de').value.trim(), vers: $('vers').value.trim(), date: $('date').value, besoin: besoin() }, n = ++lance, M = $('main');
   if (!q.de) return $('de').focus();
   garde(); clearTimeout(retard);
   if (!montre || defile) { M.hidden = false; dit('Je cherche', ''); $('res').innerHTML = '<div class="passe"></div>'; } else M.classList.add('vieux');
   montre = true;
-  if (defile && innerWidth < 1200) M.scrollIntoView({ block: 'start', behavior: CALME ? 'auto' : 'smooth' });
+  if (defile) haut();
   let r;
   try { r = await appel({ quoi: 'cherche', ...q }); } catch (e) {
     if (n !== lance) return;
@@ -199,6 +200,7 @@ async function cherche(defile) {
     return met(L.length ? `<div class="villes">${L.slice(0, 20).map(ville).join('')}</div>${L.length > 20 ? replie(`<div class="villes">${L.slice(20).map(ville).join('')}</div>`, `${L.length - 20} autres villes`) : ''}` : '');
   }
   resultats(r, q);
+  if (defile) haut(); // la page est plus longue maintenant : le titre peut monter en haut de l'écran
 }
 
 // ---------- Rappels (fichier d'agenda) ----------
@@ -227,7 +229,7 @@ $('f').addEventListener('submit', e => { e.preventDefault(); ferme(); ouvre(null
 document.addEventListener('click', e => {
   const s = e.target.closest('a[data-q]');
   if (s) { navigator.clipboard?.writeText(s.dataset.q).then(() => bulle(`Recherche copiée, colle-la dans SNCF Connect : ${s.dataset.q}`), () => {}); return; }
-  const b = e.target.closest('button'), t = b?.dataset, haut = () => $('main').scrollIntoView({ block: 'start', behavior: CALME ? 'auto' : 'smooth' });
+  const b = e.target.closest('button'), t = b?.dataset;
   if (!t) return;
   if (t.k) return ouvre(b.getAttribute('aria-expanded') === 'true' ? null : t.k);
   if (t.n && b.closest('.nombres')) return regle('chgt', +t.n);

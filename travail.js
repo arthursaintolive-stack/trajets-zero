@@ -59,6 +59,6 @@ const Travail = (() => {
   return async m => { await (pret ||= ouvre()); return actions[m.quoi](m); };
 })();
 if (typeof importScripts === 'function') {
-  importScripts('config.js?v=12', 'moteur.js?v=12');
+  importScripts('config.js?v=13', 'moteur.js?v=13');
   onmessage = async e => { let r; try { r = { ok: await Travail(e.data) }; } catch (x) { r = { erreur: x && x.inconnu ? x : { message: String(x) } }; } postMessage({ id: e.data.id, ...r }); };
 }
