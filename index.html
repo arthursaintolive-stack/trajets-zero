@@ -45,8 +45,8 @@ footer{color:var(--soft);font-size:15px;margin-top:36px}[hidden]{display:none}
 <p>Si tu rates une correspondance, le train suivant n’est a priori pas garanti.</p>
 <p>Les chances sont calculées en rejouant, sur ton trajet, les places ouvertes ces dernières semaines. C’est une estimation, pas une promesse.</p></details>
 <footer><p id="maj"></p><p>Données <a href="https://ressources.data.sncf.com/explore/dataset/tgvmax/">SNCF Voyageurs</a> et <a href="https://trainnomade.fr/donnees/historique-tgvmax/">Train Nomade</a> (licence ODbL). Site indépendant, sans lien avec la SNCF.</p></footer>
-<script src="config.js?v=8"></script>
-<script src="moteur.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="moteur.js?v=9"></script>
 <script>
 {
 const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
@@ -174,7 +174,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button')?.datase
   if(t.status!=='fulfilled')return say('Trains indisponibles','Recharge la page dans quelques minutes.');
   M=Moteur(t.value);if(ter.status==='fulfilled')M.ajoute(ter.value);if(mem.status==='fulfilled')M.ajouteMemoire(mem.value);
   $('villes').innerHTML=M.villes().map(v=>`<option value="${E(v)}">`).join('');
-  $('maj').textContent=M.releve<plus(-1)?`Attention, les places datent du ${jour(M.releve)} : vérifie tout sur SNCF Connect.`:M.releve<plus(0)?`Places relevées le ${jour(M.releve)}. Le relevé du jour arrive vers 7 h.`:`Places relevées ce matin, ${jour(M.releve)}. Elles peuvent changer dans la journée.`;
+  const hr=M.heure?' à '+new Date(M.heure).toLocaleTimeString('fr-FR',{hour:'numeric',minute:'2-digit',timeZone:'Europe/Paris'}).replace(':',' h '):'';
+  $('maj').textContent=M.releve<plus(-1)?`Attention, les places datent du ${jour(M.releve)} : vérifie tout sur SNCF Connect.`:M.releve<plus(0)?`Places relevées le ${jour(M.releve)}${hr}. Le relevé du jour arrive vers 7 h.`:`Places relevées ce matin${hr}. Elles peuvent changer dans la journée.`;
   lance();
 })();
 }

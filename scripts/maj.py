@@ -5,7 +5,7 @@ Usage : python3 scripts/maj.py dossier_sortie dossier_historique [dossier_local]
   ter.json : trains et cars TER
   rejeu.json : ouvertures de places des dernières semaines
 """
-import collections, csv, datetime, gzip, hashlib, io, json, math, os, re, sys, time, urllib.request, zipfile
+import collections, csv, datetime, gzip, io, json, math, os, re, sys, time, urllib.request, zipfile, zoneinfo
 sys.path.insert(0, os.path.dirname(__file__))
 import archive, rejeu
 
@@ -46,6 +46,14 @@ def heure_releve(local):
         return None
 
 
+def jour_releve(heure, premier, local):
+    """Jour du relevé, à l'heure de Paris. Sans heure connue : le jour même après 6 h 20, sinon la veille."""
+    if local and not heure:
+        return premier
+    t = datetime.datetime.fromisoformat(heure) if heure else datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=6, minutes=20)
+    return min(premier, t.astimezone(zoneinfo.ZoneInfo("Europe/Paris")).date().isoformat())
+
+
 def lignes(octets):
     return csv.DictReader(io.StringIO(octets.decode("utf-8-sig"), newline=""), delimiter=";")
 
@@ -70,14 +78,16 @@ def nom_propre(s):
 def main(sortie, historique, local=None, publie=None):
     """Renvoie False si le relevé est le même que celui du fichier publie."""
     heure = heure_releve(local)
-    brut = lire("tgvmax.csv.gz", local)
-    empreinte = hashlib.sha256(brut).hexdigest()[:16]
-    if publie and os.path.exists(publie) and json.load(open(publie, encoding="utf-8")).get("empreinte") == empreinte:
+    if publie and os.path.exists(publie) and heure and json.load(open(publie, encoding="utf-8")).get("heure") == heure:
         return False
-    places = list(lignes(brut))
+    places = list(lignes(lire("tgvmax.csv.gz", local)))
     if len(places) < 100000:
         sys.exit(f"Relevé incomplet ({len(places)} lignes) : anciens fichiers conservés.")
-    dates = sorted({l["date"][:10] for l in places})
+    # Après minuit, la SNCF retire le jour passé sans mettre les places à jour : la date du relevé vient donc de son heure de publication.
+    vues = sorted({l["date"][:10] for l in places})
+    releve = jour_releve(heure, vues[0], local)
+    debut = datetime.date.fromisoformat(releve)
+    dates = [(debut + datetime.timedelta(i)).isoformat() for i in range((datetime.date.fromisoformat(vues[-1]) - debut).days + 1)]
     rang = {d: i for i, d in enumerate(dates)}
 
     # --- Horaires complets (GTFS) ---
@@ -153,7 +163,7 @@ def main(sortie, historique, local=None, publie=None):
         return trajets[k][0]
 
     # --- Trains où MAX est possible : relevé MAX, puis OUIGO (places non publiées) ---
-    releve, arch, grille, inconnus = dates[0], [], {}, collections.Counter()
+    arch, grille, inconnus = [], {}, collections.Counter()
     for l in places:
         c, o, d = f'{l["train_no"]}|{l["origine_iata"]}|{l["destination_iata"]}', code.get(l["origine_iata"]), code.get(l["destination_iata"])
         ouvert = l["od_happy_card"].strip().upper() == "OUI"
@@ -169,7 +179,8 @@ def main(sortie, historique, local=None, publie=None):
             g[1] |= 1 << rang[l["date"][:10]]
     os.makedirs(sortie, exist_ok=True)
     os.makedirs(historique, exist_ok=True)
-    archive.ecrire(os.path.join(historique, releve + ".json.gz"), releve, arch)
+    if vues[0] == releve:  # relevé complet : on l'archive
+        archive.ecrire(os.path.join(historique, releve + ".json.gz"), releve, arch)
     for vieux in sorted(f for f in os.listdir(historique) if f.endswith(".json.gz"))[:-150]:
         os.remove(os.path.join(historique, vieux))
     sortie_trains, ligne, poids = [], {}, {}
@@ -177,6 +188,9 @@ def main(sortie, historique, local=None, publie=None):
         if poids.get(c, 0) < run.bit_count():
             ligne[c], poids[c] = len(sortie_trains), run.bit_count()
         sortie_trains.append([n, t, dep, arr, run, op])
+    for f in os.listdir(historique):  # une archive postérieure au relevé en cours est forcément fausse
+        if f.endswith(".json.gz") and f[:10] > releve:
+            os.remove(os.path.join(historique, f))
     memoire = rejeu.calculer(historique, releve, ligne)
     ouigo = {}
     for t, a in arrets.items():
@@ -217,7 +231,7 @@ def main(sortie, historique, local=None, publie=None):
 
     ecrire = lambda n, o: json.dump(o, open(os.path.join(sortie, n), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     ecrire("trains.json", {
-        "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "heure": heure, "empreinte": empreinte, "dates": dates,
+        "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "heure": heure, "dates": dates,
         "gares": [[*infos[u], int(u in max_uic), u] for u in ordre], "trajets": [t[1:] for t in trajets.values()],
         "trains": sortie_trains, "pieds": pieds, "vagues": []})
     ecrire("rejeu.json", memoire)
@@ -231,7 +245,7 @@ def main(sortie, historique, local=None, publie=None):
         i = rang[l["date"][:10]]
         total[i] += 1
         ouverts[i] += l["od_happy_card"].strip().upper() == "OUI"
-    print("relevé du", releve, "publié à", heure, "| part ouverte par jour (%) :", " ".join(str(round(100 * ouverts[i] / total[i])) for i in range(12)))
+    print("relevé du", releve, "publié à", heure, "| part ouverte par jour (%) :", " ".join(str(round(100 * ouverts[i] / total[i])) if total[i] else "-" for i in range(12)))
     print("gares non reconnues :", dict(inconnus.most_common(12)), "| codes :", len(code))
     return True
 

@@ -480,7 +480,7 @@ function Moteur(p, horloge) {
     return [...new Set([...v.filter(x => gares(x).length), ...r])];
   }
 
-  return { maj: p.maj, releve: p.releve, dates, villes, nom: i => G[i][0], REDUCTION, gares, proches, ajoute, ajouteMemoire, journee, conseil, allerRetour, chances, calendrier, partout, duree, nuits, gene, valeur,
+  return { maj: p.maj, releve: p.releve, heure: p.heure, dates, villes, nom: i => G[i][0], REDUCTION, gares, proches, ajoute, ajouteMemoire, journee, conseil, allerRetour, chances, calendrier, partout, duree, nuits, gene, valeur,
     prixTer: l => prixTer(l.o, l.d), date: t => iso(Math.floor(t / J)), memoire: () => mem };
 }
 if (typeof module !== 'undefined') module.exports = Moteur;
