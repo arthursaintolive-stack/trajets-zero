@@ -42,7 +42,7 @@ const Travail = (() => {
     async debut() { await (pret ||= ouvre()); return { releve: M.releve, heure: M.heure, dates: M.dates, villes: M.villes() }; },
     cherche({ de, vers, date, besoin }) {
       const a = lieu(de);
-      if (!M.dates.includes(date)) return { tropTot: true };
+      if (!M.dates.includes(date)) return { tropTot: true, horizon: M.dates.length - 1 };
       if (!vers) return { partout: M.partout(a, date, besoin).map(x => ({ nom: court(x.nom), trains: x.trains, duree: x.duree })) };
       const b = lieu(vers);
       if (a.some(i => b.includes(i))) return { identiques: true };

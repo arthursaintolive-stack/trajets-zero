@@ -19,7 +19,7 @@ Achète un nom de domaine et branche-le sur le site actuel. Le jour du déménag
 
 Dépose le contenu du dossier chez l'hébergeur, par glisser-déposer ou par FTP. C'est tout pour la page.
 
-Même sans mise à jour quotidienne, la page relit elle-même les places du jour à la SNCF. Il faut quand même refaire les données régulièrement : horaires, prix et mémoire des ouvertures.
+Même sans mise à jour quotidienne, la page relit elle-même les places du jour à la SNCF. Garde aussi `calendrier.json` à côté des données : c'est la mémoire des vacances scolaires. Il faut quand même refaire les données régulièrement : horaires, prix et mémoire des ouvertures.
 
 ## 2. Garder les places à jour chaque matin
 

@@ -54,10 +54,25 @@ Pour refaire la première mesure : `node tests/mesure.js public 60`
 - `icone.png` : le logo, pour l'écran d'accueil et l'onglet. Le logo de la page est dessiné dans `index.html`.
 - `scripts/construire.py` : construit le site complet dans un dossier, en une commande
 - `scripts/maj.py`, `scripts/archive.py`, `scripts/rejeu.py` : relevé quotidien, archive du jour, mémoire des ouvertures
+- `scripts/calendrier.py` : vacances scolaires, jours fériés et ponts, calculés chaque jour
 - `tests/controle.js` : 140 recherches au hasard avant chaque publication ; si un trajet est faux, rien n'est publié
 - `.github/workflows/places.yml` : lance le tout chaque matin
 
 Les données du jour sont dans la branche `data`, les relevés passés (150 jours) dans la branche `historique`.
+
+## Fonctionnement sans entretien
+
+Rien n'est à mettre à jour à la main, d'une année sur l'autre :
+
+- **Vacances et jours fériés** : calendrier officiel du ministère téléchargé chaque jour, puis deux autres sources, puis la dernière version gardée, puis une estimation d'après les règles habituelles (94 % des jours d'affluence retrouvés sur les années scolaires 2015 à 2027). Pâques et les ponts se calculent.
+- **Sources SNCF** : seul le relevé des places MAX est indispensable. Si les prix manquent, ceux de la veille servent. Si les horaires complets manquent, le « mode secours » reprend les gares, OUIGO et TER de la veille ; les trains MAX viennent du relevé lui-même. Vérifié : même résultat qu'en temps normal, le jour même et le lendemain.
+- **Adresses** : si l'adresse des horaires complets change, deux autres sont essayées, dont celle annoncée sur data.gouv.fr.
+- **Conseil pour guetter** : le nombre de matins à surveiller vient des ouvertures des 14 derniers jours (3 fin 2026). Si la SNCF change sa façon d'ouvrir les places, le conseil suit.
+- **Contrôle avant publication** : un trajet faux ou des données abîmées bloquent la publication ; des données seulement inhabituelles (grève, vacances, mode secours) sont publiées avec un avertissement.
+- **Alertes** : si la mise à jour est en panne après 10 h, ou si les données sont inhabituelles, une alerte s'ouvre dans l'onglet « Issues » du dépôt (GitHub prévient par e-mail) et se ferme toute seule quand tout remarche.
+- **Horaires GitHub** : GitHub coupe les tâches automatiques d'un dépôt public sans activité depuis 60 jours ; chaque passage les réactive, ce qui remet ce compteur à zéro.
+- **Historique** : l'archive du jour est gardée même si la suite échoue.
+- **Aucune action extérieure** dans la mise à jour : seulement git, Python et Node, déjà installés chez GitHub. La copie complète du site (`site-complet`) est la seule exception, et son échec ne bloque rien.
 
 ## Limites
 
@@ -66,7 +81,6 @@ Les données du jour sont dans la branche `data`, les relevés passés (150 jour
 - SNCF Connect n'accepte pas de lien avec le trajet déjà rempli : le bouton copie la recherche et ouvre la page de réservation.
 - Prix : estimés entre le minimum et le maximum publiés. Prix des TER estimés d'après la distance. Un ticket de métro, de tram ou de bus entre deux gares n'est pas compté.
 - Les chances sont des estimations. Au tout début des vacances, avant d'en avoir revu les premiers jours, elles sont volontairement réduites.
-- Vacances et ponts : dates à prolonger après l'été 2027 dans `scripts/rejeu.py`.
 - Freemax ne réserve et ne vend rien.
 
 ## Données

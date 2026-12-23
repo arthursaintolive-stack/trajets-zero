@@ -1,6 +1,6 @@
 """Construit le site complet dans un dossier prêt à être mis en ligne n'importe où.
 
-Usage : python3 scripts/construire.py [dossier_site] [dossier_historique] [--local dossier] [--si-nouveau trains.json]
+Usage : python3 scripts/construire.py [dossier_site] [dossier_historique] [--ancien dossier] [--local dossier] [--si-nouveau trains.json]
 À lancer chaque matin après 6 h 30, heure de Paris. Il faut Python 3.10 ou plus, sans rien installer d'autre.
 Si Node est présent, le résultat est contrôlé avant de remplacer les fichiers en ligne.
 """
@@ -11,7 +11,7 @@ sys.path.insert(0, ICI)
 import maj
 
 PAGE = ["index.html", "page.js", "travail.js", "moteur.js", "config.js", "icone.png", "nunito-sans.woff2", "nunito-sans-licence.txt"]
-DONNEES = ["trains.json", "ter.json", "rejeu.json"]
+DONNEES = ["trains.json", "ter.json", "rejeu.json", "calendrier.json"]
 
 
 def main():
@@ -20,12 +20,13 @@ def main():
     a.add_argument("historique", nargs="?", default="historique")
     a.add_argument("--local", help="dossier contenant déjà les fichiers SNCF (pour les essais)")
     a.add_argument("--si-nouveau", dest="publie", help="trains.json déjà en ligne : ne rien faire si le relevé n'a pas changé")
+    a.add_argument("--ancien", help="dossier des données publiées la veille : secours si une source SNCF manque (par défaut, le dossier du site)")
     o = a.parse_args()
     neuf = os.path.join(o.site, ".nouveau")
     shutil.rmtree(neuf, ignore_errors=True)
     os.makedirs(neuf)
     try:
-        if not maj.main(neuf, o.historique, o.local, o.publie):
+        if not maj.main(neuf, o.historique, o.local, o.publie, o.ancien or o.site):
             print("Relevé déjà en ligne : rien à faire.")
             return
         if shutil.which("node"):

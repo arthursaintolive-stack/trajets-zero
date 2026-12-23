@@ -14,49 +14,118 @@ on:
     - cron: "41 11 * * *"
     - cron: "41 16 * * *"
   workflow_dispatch:
+    inputs:
+      essai_alerte:
+        description: "Essai : faire échouer ce passage pour vérifier que l'alerte arrive"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["scripts/**", "tests/**", "moteur.js", "travail.js", "page.js", "config.js", "index.html", ".github/workflows/places.yml"]
 permissions:
-  contents: write
+  contents: write  # publier les branches data et historique
+  actions: write   # garder les horaires automatiques actifs
+  issues: write    # prévenir (alerte GitHub, donc e-mail) si la mise à jour est en panne
 concurrency: places
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  PANNE: "Mise à jour des places en panne${{ inputs.essai_alerte && ' (essai, à ignorer)' || '' }}"
+  INHABITUEL: "Données SNCF inhabituelles"
+# Aucune action extérieure : seulement git, Python et Node, déjà présents sur les machines de GitHub.
+# Rien ne peut donc devenir obsolète et casser la mise à jour.
 jobs:
   maj:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Récupère l'historique et les données en ligne
+      - name: Récupère le code, l'historique et les données en ligne
+        id: recup
         run: |
+          git init -q . && git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git fetch -q --depth 1 origin "$GITHUB_SHA" && git checkout -q FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/historique" "$RUNNER_TEMP/publie"
-          git fetch -q --depth 1 origin historique && git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/historique"
-          git fetch -q --depth 1 origin data && git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/publie"
+          if git fetch -q --depth 1 origin historique; then
+            git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/historique"
+            echo "HIST_ARBRE=$(git rev-parse 'FETCH_HEAD^{tree}')" >> "$GITHUB_ENV"
+          fi
+          if git fetch -q --depth 1 origin data; then git archive FETCH_HEAD | tar x -C "$RUNNER_TEMP/publie"; fi
       # Construit le site complet et le contrôle. En cas de problème, les données en ligne ne changent pas.
+      # Si une source SNCF secondaire manque (prix, horaires complets), les données de la veille prennent le relais.
       - name: Construit et contrôle le site
         id: site
         run: |
-          python3 scripts/construire.py "$RUNNER_TEMP/site" "$RUNNER_TEMP/historique" ${{ github.event_name == 'schedule' && '--si-nouveau "$RUNNER_TEMP/publie/trains.json"' || '' }}
+          export AVERTISSEMENTS="$RUNNER_TEMP/avertissements.txt"
+          python3 scripts/construire.py "$RUNNER_TEMP/site" "$RUNNER_TEMP/historique" --ancien "$RUNNER_TEMP/publie" ${{ github.event_name == 'schedule' && '--si-nouveau "$RUNNER_TEMP/publie/trains.json"' || '' }}
           if [ -f "$RUNNER_TEMP/site/trains.json" ]; then
             echo "neuf=oui" >> "$GITHUB_OUTPUT"
-            mkdir -p "$RUNNER_TEMP/data" && cp "$RUNNER_TEMP"/site/{trains,ter,rejeu}.json "$RUNNER_TEMP/data/"
+            mkdir -p "$RUNNER_TEMP/data" && cp "$RUNNER_TEMP"/site/{trains,ter,rejeu,calendrier}.json "$RUNNER_TEMP/data/"
           fi
-      # Les branches "data" et "historique" ne gardent que leur dernier état (un seul commit).
+      # Les branches "data" et "historique" ne gardent que leur dernier état (un seul commit) : le dépôt ne grossit pas.
       - name: Publie les données
         if: steps.site.outputs.neuf == 'oui'
         run: |
-          publie() {
-            export GIT_INDEX_FILE="$RUNNER_TEMP/index-$1"
-            git --work-tree="$2" add -A .
-            commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$(git write-tree)" -m "Relevé du $(date -u +%F)")
-            git push -f origin "$commit:refs/heads/$1"
-          }
-          publie data "$RUNNER_TEMP/data"
-          publie historique "$RUNNER_TEMP/historique"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index-data"
+          git --work-tree="$RUNNER_TEMP/data" add -A .
+          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$(git write-tree)" -m "Relevé du $(date -u +%F)")
+          git push -f origin "$commit:refs/heads/data"
+      # L'archive du jour est gardée même si la construction a échoué : la mémoire des ouvertures continue d'apprendre.
+      - name: Garde l'historique
+        if: always() && steps.recup.outcome == 'success'
+        run: |
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index-historique"
+          git --work-tree="$RUNNER_TEMP/historique" add -A .
+          arbre=$(git write-tree)
+          if [ "$arbre" != "${HIST_ARBRE:-}" ]; then
+            commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$arbre" -m "Relevés jusqu'au $(date -u +%F)")
+            git push -f origin "$commit:refs/heads/historique"
+          fi
+      # GitHub coupe les horaires automatiques d'un dépôt public sans activité depuis 60 jours ; les réactiver remet ce compteur à zéro.
+      - name: Garde les horaires automatiques actifs
+        if: always()
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/places.yml/enable" --silent
       # Le site entier, prêt à déposer chez un autre hébergeur (onglet Actions, bas de la page).
       - name: Garde une copie complète du site
         if: steps.site.outputs.neuf == 'oui'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: site-complet
           path: ${{ runner.temp }}/site
           retention-days: 7
+      - name: Essai d'alerte
+        if: inputs.essai_alerte
+        run: echo "Échec volontaire, pour vérifier que l'alerte arrive." && exit 1
+      # Une alerte GitHub (donc un e-mail au propriétaire du dépôt) si la panne dure : pas pour un passage raté le matin et rattrapé ensuite.
+      - name: Prévient si la mise à jour est en panne
+        if: failure()
+        run: |
+          releve=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/publie/trains.json'))['releve'])" 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && { [ "$releve" = "$(TZ=Europe/Paris date +%F)" ] || [ "$(TZ=Europe/Paris date +%-H)" -lt 10 ]; }; then
+            echo "Panne passagère, d'autres passages suivent : pas d'alerte."; exit 0
+          fi
+          printf '%s\n\n%s\n%s\n' "Le passage du $(TZ=Europe/Paris date '+%d/%m à %H:%M') a échoué : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            "Dernier relevé en ligne : ${releve:-inconnu}. Le site reste utilisable : il relit lui-même les places à la SNCF quand le relevé a du retard." \
+            "Cette alerte se ferme toute seule au prochain passage réussi." > "$RUNNER_TEMP/alerte.txt"
+          n=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq "[.[] | select(.title == env.PANNE)][0].number // empty")
+          if [ -n "$n" ]; then gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -F body=@"$RUNNER_TEMP/alerte.txt" --silent
+          else gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$PANNE" -F body=@"$RUNNER_TEMP/alerte.txt" --silent; fi
+      - name: Ferme les alertes quand tout remarche
+        if: success()
+        run: |
+          for n in $(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq '.[] | select(.title == env.PANNE) | .number'); do
+            gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="Réparé : passage réussi le $(TZ=Europe/Paris date '+%d/%m à %H:%M')." --silent
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$n" -f state=closed --silent
+          done
+          if [ "${{ steps.site.outputs.neuf }}" = oui ]; then
+            n=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq "[.[] | select(.title == env.INHABITUEL)][0].number // empty")
+            if [ -s "$RUNNER_TEMP/avertissements.txt" ] && [ -z "$n" ]; then
+              { echo "Publié quand même. À regarder si ça dure plusieurs jours :"; echo; cat "$RUNNER_TEMP/avertissements.txt"; echo; echo "Détail : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; } > "$RUNNER_TEMP/inhabituel.txt"
+              gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$INHABITUEL" -F body=@"$RUNNER_TEMP/inhabituel.txt" --silent
+            elif [ ! -s "$RUNNER_TEMP/avertissements.txt" ] && [ -n "$n" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="Tout est revenu à la normale." --silent
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$n" -f state=closed --silent
+            fi
+          fi

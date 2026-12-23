@@ -1,16 +1,22 @@
 // Contrôle avant publication : des recherches au hasard doivent donner des trajets faisables, conformes aux règles MAX et aux limites demandées.
-// Usage : node tests/controle.js dossier_donnees [nombre de recherches] [graine du hasard]. Code de sortie 1 si quelque chose cloche.
+// Usage : node tests/controle.js dossier_donnees [nombre de recherches] [graine du hasard].
+// Code de sortie 1 (rien n'est publié) si les données sont abîmées ou si un trajet proposé est faux.
+// Ce qui est seulement inhabituel (grève, vacances, source de secours) est publié, avec un avertissement écrit dans le fichier $AVERTISSEMENTS.
 const fs = require('fs'), path = require('path'), Moteur = require('../moteur.js');
 const [dir = 'public', nb = 140, graine] = process.argv.slice(2), lit = n => JSON.parse(fs.readFileSync(path.join(dir, n)));
-const p = lit('trains.json'), ter = lit('ter.json'), mem = lit('rejeu.json'), NOW = 450, J = 1440, fautes = [];
+const p = lit('trains.json'), ter = lit('ter.json'), mem = lit('rejeu.json'), NOW = 450, J = 1440, fautes = [], avertissements = [];
+const avertis = m => avertissements.push(m);
 const M = Moteur(p, () => NOW); M.ajoute(ter); M.ajouteMemoire(mem);
 const faute = (quoi, v) => fautes.push(quoi + (v ? ' : ' + v.legs.map(l => `${l.num} ${M.nom(l.o)} ${l.t0} > ${M.nom(l.d)} ${l.t1} [${l.etat}]`).join(', ') : ''));
 
 // 1. Les données elles-mêmes
 const libres = p.trains.filter(t => t[5] > 0).length;
-if (p.dates.length < 28) faute(`seulement ${p.dates.length} dates`);
-if (p.trains.length < 15000 || ter.courses.length < 5000) faute(`trop peu de trains (${p.trains.length}, TER ${ter.courses.length})`);
-if (libres < 300) faute(`trop peu de places ouvertes (${libres})`);
+(p.dates.length < 7 ? faute : p.dates.length < 28 ? avertis : () => {})(`seulement ${p.dates.length} dates`);
+if (p.dates.length > 52 || p.trains.some(t => t[4] >= 2 ** 53 || t[5] >= 2 ** 53) || ter.courses.some(c => c[4] >= 2 ** 53)) faute('trop de dates : les jours ne tiennent plus dans un nombre JavaScript');
+(p.trains.length < 2000 ? faute : p.trains.length < 15000 ? avertis : () => {})(`peu de trains (${p.trains.length})`);
+if (ter.courses.length < 5000) avertis(`peu de TER (${ter.courses.length})`);
+(libres === 0 ? faute : libres < 300 ? avertis : () => {})(`peu de places ouvertes (${libres})`);
+if (p.mode === 'secours') avertis('mode secours : horaires complets indisponibles, gares, OUIGO et TER repris du dernier relevé publié');
 if (mem.releve !== p.releve) faute('trains.json et rejeu.json ne viennent pas du même relevé');
 if (p.trains.some(t => !p.trajets[t[1]] || t[3] <= t[2])) faute('train sans trajet ou arrivé avant de partir');
 
@@ -39,7 +45,8 @@ function verifie(v, quoi, o, vise) {
   });
 }
 const noms = ['Paris', 'Lille', 'Lyon', 'Marseille', 'Rennes', 'Nantes', 'Bordeaux', 'Toulouse', 'Strasbourg', 'Nice', 'Montpellier', 'Grenoble', 'Dijon', 'Nancy', 'Metz', 'Reims', 'Le Mans', 'Brest', 'Quimper', 'Auray', 'La Rochelle', 'Bayonne', 'Pau', 'Perpignan', 'Nîmes', 'Avignon', 'Toulon', 'Annecy', 'Chambéry', 'Mulhouse', 'Besançon', 'Limoges', 'Clermont-Ferrand', 'Albertville', 'Amiens', 'Caen', 'Rouen', 'Orléans', 'Saint-Étienne', 'Tours', 'Dunkerque', 'Gap'].map(n => [n, M.gares(n)]);
-for (const [n, g] of noms) if (!g.length) faute('ville inconnue ' + n);
+for (const [n, g] of noms) if (!g.length) avertis('ville inconnue ' + n);
+noms.splice(0, noms.length, ...noms.filter(x => x[1].length));
 let g = Number(graine || p.releve.replace(/-/g, '')) % 2147483647; const al = n => { g = g * 48271 % 2147483647; return g % n; };
 const temps = [], bilan = {}, muettes = []; let faites = 0, directs = 0;
 const TYPES = ['limite', 'date', 'budget', 'court', 'guetter', 'ouigo'];
@@ -69,17 +76,21 @@ for (let i = 0; i < +nb; i++) {
     if (x.type === 'ouigo') { verifie(x.v, q, o); if (x.v.legs.some(l => l.etat === 'ferme') || !x.v.legs.some(l => l.etat === 'ouigo')) faute(q + ', ce n’est pas un OUIGO à vérifier', x.v); }
     if (x.type === 'guetter') { if (!(x.chance > 0 && x.chance < 1) || !x.voyages.length) faute(q + ', chance ou trajet absent'); for (const y of x.voyages) verifie(y.v, q, o, true); }
   }
-  if (!r.offres.length && !r.pistes.length) { muettes.push(quoi + (r.ref ? '' : ' (aucun train)')); if (r.ref && h.temps >= 1440 && h.trains >= 4) faute(quoi + ', aucune réponse'); }
+  if (!r.offres.length && !r.pistes.length) { muettes.push(quoi + (r.ref ? '' : ' (aucun train)')); if (r.ref && h.temps >= 1440 && h.trains >= 4) avertis(quoi + ', aucune réponse'); }
   if (!(i % 9)) { // le calendrier dit la même chose que la recherche, et les villes proposées sont bien atteintes
     const c = M.calendrier(a[1], b[1], h);
     if (!!c[jour].v !== r.offres.some(v => !v.cout)) faute(quoi + ', calendrier et recherche en désaccord');
     for (const y of M.partout(a[1], p.dates[jour], h).slice(0, 3)) if (y.duree > h.temps || y.trains > h.trains) faute(`${quoi}, ${y.nom} hors limites`);
   }
 }
-if (p.dates.slice(0, 7).reduce((s, d) => s + M.partout(M.gares('Paris'), d).length, 0) < 10) faute('presque aucune destination depuis Paris cette semaine');
-if (muettes.length > 3 + faites * .04) faute(`${muettes.length} recherches sans réponse sur ${faites} : ${muettes.slice(0, 4).join(' ; ')}`);
+if (p.dates.slice(0, 7).reduce((s, d) => s + M.partout(M.gares('Paris'), d).length, 0) < 10) avertis('presque aucune destination depuis Paris cette semaine');
+if (muettes.length > 3 + faites * .04) avertis(`${muettes.length} recherches sans réponse sur ${faites} : ${muettes.slice(0, 4).join(' ; ')}`);
 temps.sort((x, y) => x - y);
 console.log(`${faites} recherches, ${libres} trains avec place, ${directs} avec un trajet à 0 €. Pistes :`, bilan, `sans réponse : ${muettes.length}. Temps médian ${temps[faites >> 1].toFixed(0)} ms, maximum ${temps[faites - 1].toFixed(0)} ms.`);
 if (process.env.DETAIL) console.log(muettes.join('\n'));
+if (avertissements.length) {
+  console.log(`${avertissements.length} avertissement(s) :\n- ` + avertissements.slice(0, 12).join('\n- '));
+  if (process.env.AVERTISSEMENTS) fs.appendFileSync(process.env.AVERTISSEMENTS, avertissements.slice(0, 12).map(x => '- ' + x).join('\n') + '\n');
+}
 if (fautes.length) { console.error(`${fautes.length} problème(s) :\n- ` + fautes.slice(0, 12).join('\n- ')); process.exit(1); }
-console.log('Aucun problème.');
+console.log(avertissements.length ? 'Publiable, avec avertissements.' : 'Aucun problème.');

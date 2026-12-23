@@ -7,7 +7,14 @@ function Moteur(p, horloge) {
   const J = 1440, TRAINS_MAX = 6, TEMPS_MAX = 3 * J, REDUCTION = .7; // -30 % MAX JEUNE sur TGV INOUI et Intercités
   const G = p.gares, N = G.length, T = p.trajets, dates = p.dates, INF = Infinity, JOUR0 = Date.parse(dates[0] + 'T00:00Z');
   const uic = new Map(G.map((g, i) => [g[4], i]));
-  const maintenant = horloge || (() => { const n = new Date(); return (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - JOUR0) / 6e4 + n.getHours() * 60 + n.getMinutes(); });
+  // Heure de Paris, même si l'appareil est réglé sur un autre fuseau : les horaires des trains sont à l'heure de Paris.
+  const maintenant = horloge || (() => {
+    const n = new Date();
+    try {
+      const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(n), v = t => +f.find(x => x.type === t).value;
+      return (Date.UTC(v('year'), v('month') - 1, v('day')) - JOUR0) / 6e4 + v('hour') * 60 + v('minute');
+    } catch { return (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - JOUR0) / 6e4 + n.getHours() * 60 + n.getMinutes(); }
+  });
   const iso = i => new Date(JOUR0 + i * 864e5).toISOString().slice(0, 10), semaine = i => new Date(JOUR0 + i * 864e5).getUTCDay();
   const aujourdhui = () => Math.floor(maintenant() / J);
 
@@ -297,12 +304,20 @@ function Moteur(p, horloge) {
     for (const [l, m] of r.cles) { H.set(p.trains[l][0] + '|' + p.trains[l][1], motifs[m]); nb[m]++; }
     const forte = d => r.affluence.some(([x, y]) => d >= x && d <= y);
     const jours = r.jours.map(d => { const i = Math.round((Date.parse(d + 'T00:00Z') - JOUR0) / 864e5); return { i, sem: semaine(i), forte: forte(d) }; });
-    mem = { H, motifs, nb, jours, rang: new Map(jours.map((x, e) => [x.i, e])), forte, tension: new Map(), candidats: new Map(), scenario: new Map(), rejoue: new Map() };
+    // Matins à surveiller avant le départ : assez pour retrouver 9 places ouvertes sur 10 lors des 14 dernières journées (de 3 à 7).
+    // Fin 2026, les 3 derniers matins suffisent ; si la SNCF change sa façon d'ouvrir les places, le conseil suit tout seul.
+    const recents = jours.flatMap((x, e) => x.i <= 0 ? [e] : []).slice(-14);
+    let matins = 7;
+    for (let k = 3; k < 7; k++) {
+      const parts = recents.map(e => { let t = 0, c = 0; motifs.forEach((m, q) => { if (m[e] > 0) { t += nb[q]; if (m[e] & (1 << k) - 1) c += nb[q]; } }); return t ? c / t : 1; }).sort((a, b) => a - b);
+      if (!parts.length || parts[parts.length >> 1] >= .9) { matins = k; break; }
+    }
+    mem = { H, motifs, nb, jours, rang: new Map(jours.map((x, e) => [x.i, e])), forte, matins, tension: new Map(), candidats: new Map(), scenario: new Map(), rejoue: new Map() };
   }
   const logit = x => Math.log(x / (1 - x)), sigm = x => 1 / (1 + Math.exp(-x)), borne = (x, a) => Math.min(1 - a, Math.max(a, x));
-  // Matins où l'on regarde, quand il en reste k avant le départ : les trois derniers. Regarder tous les jours n'apporte presque rien de plus
-  // (94 % de trajets à 0 € contre 95 %, départs du 4 au 17 décembre 2026).
-  const MATINS = 3, regarde = k => (1 << Math.min(k, MATINS)) - 1;
+  // Matins où l'on regarde, quand il en reste k avant le départ : les derniers (mem.matins). Regarder tous les jours n'apporte presque rien de plus
+  // (94 % de trajets à 0 € contre 95 % en regardant les 3 derniers matins, départs du 4 au 17 décembre 2026).
+  const regarde = k => (1 << Math.min(k, mem.matins)) - 1;
   // Part des trains ouverts au moins un de ces matins, pour chaque journée passée.
   function tension(k) {
     if (!mem.tension.has(k)) {
@@ -373,7 +388,7 @@ function Moteur(p, horloge) {
       const v = tri(x.E.map(voyage), v => gene(v))[0], c = v.legs.map(l => [l.t0, l.o, l.d]).join('|'); // deux numéros pour un même train : un seul trajet
       if (v.legs.some(l => l.etat !== 'libre')) { const y = vus.get(c) || { v, poids: 0 }; y.poids += x.poids * (x.deja ? .3 : 1); vus.set(c, y); }
     }
-    return { chance, voyages: tri([...vus.values()], x => -x.poids * Math.exp(-gene(x.v) / 60)).slice(0, 3).map(x => ({ v: x.v, part: x.poids / t })) };
+    return { chance, matins: mem.matins, voyages: tri([...vus.values()], x => -x.poids * Math.exp(-gene(x.v) / 60)).slice(0, 3).map(x => ({ v: x.v, part: x.poids / t })) };
   }
 
   // ---------- Confort ----------
