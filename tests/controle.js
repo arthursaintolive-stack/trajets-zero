@@ -24,7 +24,7 @@ function verifie(v, quoi, h = {}) {
   L.forEach((l, i) => {
     if (l.t1 <= l.t0) faute(quoi + ', arrivée avant le départ', v);
     if (l.etat === 'libre' || l.etat === 'ouigo') { if (zero.has(l.id)) faute(quoi + ', deux billets à 0 € dans le même train', v); zero.add(l.id); }
-    const d = l.jour + '|' + l.o; if (departs.has(d)) faute(quoi + ', deux départs de la même gare le même jour', v); departs.add(d);
+    if (l.etat !== 'ter') { const d = M.cleVille(l); if (departs.has(d) && L[i - 1]?.id !== l.id) faute(quoi + ', deux départs de la même ville le même jour', v); departs.add(d); }
     if (!i) return;
     const x = L[i - 1], ici = x.lien ? x.lien.a : x.d, w = l.t0 - x.t1 - (x.lien?.t || 0);
     if (ici !== l.o) faute(quoi + ', changement de gare impossible', v);
@@ -36,11 +36,22 @@ const noms = ['Paris', 'Lille', 'Lyon', 'Marseille', 'Rennes', 'Nantes', 'Bordea
 for (const [n, g] of noms) if (!g.length) faute('ville inconnue ' + n);
 let g = Number(p.releve.replace(/-/g, '')) % 2147483647; const al = n => { g = g * 48271 % 2147483647; return g % n; };
 const temps = [], bilan = {}; let sans = 0, faites = 0;
+// Aller-retour : repartir après être arrivé, et un seul départ à 0 € par jour depuis une même ville.
+function verifieAR(r) {
+  const paires = r.combos.map(c => [c.aller.v, c.retour.v]);
+  if (r.aller.gratuit.length && r.retour.gratuit.length) paires.push([r.aller.gratuit[0], r.retour.gratuit[0]]);
+  for (const [v, w] of paires) {
+    if (w.t0 <= v.t1) faute('aller-retour, repart avant d’arriver', w);
+    if (v.legs.some(l => w.legs.some(m => M.cleVille(l) === M.cleVille(m)))) faute('aller-retour, deux départs de la même ville le même jour', w);
+  }
+  for (const v of r.retour.gratuit || []) verifie(v, 'retour gratuit');
+}
 for (let i = 0; i < +nb; i++) {
   const a = noms[al(noms.length)], b = noms[al(noms.length)], j = al(29), h = al(4) ? {} : al(2) ? { apres: 60 * (8 + al(10)) } : { avant: 60 * (14 + al(9)) };
   if (a === b) continue;
-  const t = performance.now(), r = al(5) ? M.conseil(a[1], b[1], p.dates[j], h) : M.allerRetour(a[1], b[1], p.dates[j], p.dates[Math.min(30, j + al(4))], h).aller;
+  const t = performance.now(), ar = al(4) ? null : M.allerRetour(a[1], b[1], p.dates[j], p.dates[Math.min(p.dates.length - 1, j + al(3))], h), r = ar ? ar.aller : M.conseil(a[1], b[1], p.dates[j], h);
   temps.push(performance.now() - t); faites++;
+  if (ar) verifieAR(ar);
   const c = { ...h, jour: j }, note = k => { bilan[k] = (bilan[k] || 0) + 1; };
   if (r.gratuit.length) note('gratuit');
   for (const v of r.gratuit) { verifie(v, 'gratuit', c); if (v.legs.some(l => l.etat !== 'libre')) faute('gratuit avec un billet payant', v); }
