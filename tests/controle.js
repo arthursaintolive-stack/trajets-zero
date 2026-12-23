@@ -35,7 +35,27 @@ function verifie(v, quoi, h = {}) {
 const noms = ['Paris', 'Lille', 'Lyon', 'Marseille', 'Rennes', 'Nantes', 'Bordeaux', 'Toulouse', 'Strasbourg', 'Nice', 'Montpellier', 'Grenoble', 'Dijon', 'Nancy', 'Metz', 'Reims', 'Le Mans', 'Brest', 'Quimper', 'Auray', 'La Rochelle', 'Bayonne', 'Pau', 'Perpignan', 'Nîmes', 'Avignon', 'Toulon', 'Annecy', 'Chambéry', 'Mulhouse', 'Besançon', 'Limoges', 'Clermont-Ferrand', 'Albertville', 'Amiens', 'Caen', 'Rouen', 'Orléans', 'Saint-Étienne', 'Tours', 'Dunkerque', 'Gap'].map(n => [n, M.gares(n)]);
 for (const [n, g] of noms) if (!g.length) faute('ville inconnue ' + n);
 let g = Number(p.releve.replace(/-/g, '')) % 2147483647; const al = n => { g = g * 48271 % 2147483647; return g % n; };
-const temps = [], bilan = {}; let sans = 0, faites = 0;
+const temps = [], bilan = {}, parBesoin = {}; let sans = 0, faites = 0;
+// Chaque solution doit être faisable, conforme au besoin choisi, et le plan « Quoi faire » ne doit jamais être vide.
+const zero = v => v.legs.every(l => l.etat === 'libre'), PLAN = ['ouigo', 'reserver', 'finir', 'confirmer', 'tenter', 'partiel', 'securiser', 'filet', 'payer', 'sinon', 'rien'];
+function verifieConseil(r, h, j, quoi) {
+  const c = { ...h, jour: j };
+  for (const v of r.gratuit) { verifie(v, quoi + ' gratuit', c); if (!zero(v)) faute(quoi + ', gratuit avec un billet payant', v); }
+  for (const o of r.solutions) {
+    bilan[o.type] = (bilan[o.type] || 0) + 1;
+    const t = quoi + ' ' + o.type;
+    if (o.v) verifie(o.v, t, o.type === 'etape' ? {} : o.jour !== undefined ? { ...h, jour: o.jour } : c);
+    if (o.dates) for (const x of o.dates) { verifie(x.v, t, { ...h, jour: x.jour }); if (!zero(x.v)) faute(t + ', autre date non gratuite', x.v); }
+    if (o.voyages) for (const x of o.voyages) verifie(x.v || x, t, c);
+    if (o.chance !== undefined && !(o.chance > 0 && o.chance < 1)) faute(t + ', chance hors limites');
+    if ((o.type === 'etape' || o.type === 'proche') && !zero(o.v)) faute(t + ', non gratuit', o.v);
+    if (h.budget === 0 && (o.type === 'payant' || o.type === 'datepaye')) faute(t + ', payant alors que 0 € est obligatoire');
+    if (h.budget > 0 && ((o.type === 'payant' && !o.hors && o.voyages[0].cout > h.budget) || (o.type === 'datepaye' && o.v.cout > h.budget))) faute(t + ', hors budget sans le dire');
+  }
+  if (!r.plan.length) faute(quoi + ', aucun conseil');
+  for (const x of r.plan) if (!PLAN.includes(x.quoi)) faute(quoi + ', étape inconnue ' + x.quoi);
+  if (!r.solutions.length && !h.apres && !h.avant) { sans++; if (process.env.DETAIL) console.log('  sans solution :', quoi, '| plan', r.plan.map(x => x.quoi).join(',')); }
+}
 // Aller-retour : repartir après être arrivé, et un seul départ à 0 € par jour depuis une même ville.
 function verifieAR(r) {
   const paires = r.combos.map(c => [c.aller.v, c.retour.v]);
@@ -44,29 +64,27 @@ function verifieAR(r) {
     if (w.t0 <= v.t1) faute('aller-retour, repart avant d’arriver', w);
     if (v.legs.some(l => w.legs.some(m => M.cleVille(l) === M.cleVille(m)))) faute('aller-retour, deux départs de la même ville le même jour', w);
   }
-  for (const v of r.retour.gratuit || []) verifie(v, 'retour gratuit');
 }
+const BUDGETS = [null, 0, 50, 100, 150], TEMPS = [null, null, 'presse', 'large'];
 for (let i = 0; i < +nb; i++) {
-  const a = noms[al(noms.length)], b = noms[al(noms.length)], j = al(29), h = al(4) ? {} : al(2) ? { apres: 60 * (8 + al(10)) } : { avant: 60 * (14 + al(9)) };
+  const a = noms[al(noms.length)], b = noms[al(noms.length)], v = noms[al(noms.length)], j = al(29), h = { budget: BUDGETS[al(5)], temps: TEMPS[al(4)], souple: !al(4), ...(al(5) ? {} : al(2) ? { apres: 60 * (8 + al(10)) } : { avant: 60 * (14 + al(9)) }) };
   if (a === b) continue;
-  const t = performance.now(), ar = al(4) ? null : M.allerRetour(a[1], b[1], p.dates[j], p.dates[Math.min(p.dates.length - 1, j + al(3))], h), r = ar ? ar.aller : M.conseil(a[1], b[1], p.dates[j], h);
+  const sorte = al(6), t = performance.now(), nom = `${a[0]} > ${b[0]} ${p.dates[j]} ${JSON.stringify(h)}`;
+  if (sorte === 0) { // aller-retour
+    const k = Math.min(p.dates.length - 1, j + al(3)), r = M.allerRetour(a[1], b[1], p.dates[j], p.dates[k], h, { budget: h.budget, temps: h.temps });
+    verifieConseil(r.aller, h, j, nom + ', aller'); verifieAR(r);
+    for (const w of r.retour.gratuit) verifie(w, nom + ', retour');
+    if (!r.retour.plan.length) faute(nom + ', retour sans conseil');
+  } else if (sorte === 1 && v !== a && v !== b) { // étape choisie, puis villes proposées
+    const r = M.passePar(a[1], v[1], b[1], p.dates[j], null, h, h), x = r.debut.gratuit[0], y = r.fin && r.fin.gratuit[0];
+    if (!r.debut.plan.length || !r.fin.plan.length) faute(nom + ' par ' + v[0] + ', étape sans conseil');
+    if (x && y && y.t0 < x.t1 + 120) faute(nom + ' par ' + v[0] + ', repart avant d’arriver', y);
+    for (const e of M.escales(a[1], b[1], p.dates[j])) if (e.sejour < 180) faute(nom + ', escale trop courte à ' + e.nom);
+  } else verifieConseil(M.conseil(a[1], b[1], p.dates[j], h), h, j, nom);
   temps.push(performance.now() - t); faites++;
-  if (ar) verifieAR(ar);
-  const c = { ...h, jour: j }, note = k => { bilan[k] = (bilan[k] || 0) + 1; };
-  if (r.gratuit.length) note('gratuit');
-  for (const v of r.gratuit) { verifie(v, 'gratuit', c); if (v.legs.some(l => l.etat !== 'libre')) faute('gratuit avec un billet payant', v); }
-  for (const o of r.options) {
-    note(o.type);
-    if (o.v) verifie(o.v, o.type, o.type === 'etape' ? {} : c);
-    if (o.dates) for (const x of o.dates) { verifie(x.v, 'date', { ...h, jour: x.jour }); if (x.v.legs.some(l => l.etat !== 'libre')) faute('autre date non gratuite', x.v); }
-    if (o.voyages) for (const x of o.voyages) verifie(x.v || x, o.type, c);
-    if (o.type === 'attendre' && !(o.chance > 0 && o.chance < 1)) faute('chance hors limites');
-    if (o.type === 'etape' && o.v.legs.some(l => l.etat !== 'libre')) faute('étape non gratuite', o.v);
-  }
-  if (!r.gratuit.length && !r.options.length && !h.apres && !h.avant) sans++;
 }
 if (p.dates.slice(0, 7).reduce((s, d) => s + M.partout(M.gares('Paris'), d).length, 0) < 10) faute('presque aucune destination depuis Paris cette semaine');
-if (sans > faites * .1) faute(`${sans} recherches sans aucune solution sur ${faites}`);
+if (sans > faites * .02) faute(`${sans} recherches sans aucune solution sur ${faites}`);
 temps.sort((x, y) => x - y);
 console.log(`${faites} recherches, ${libres} trains avec place. Réponses :`, bilan, `sans solution : ${sans}. Temps médian ${temps[faites >> 1].toFixed(0)} ms, maximum ${temps[faites - 1].toFixed(0)} ms.`);
 if (fautes.length) { console.error(`${fautes.length} problème(s) :\n- ` + fautes.slice(0, 12).join('\n- ')); process.exit(1); }

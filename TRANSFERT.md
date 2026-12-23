@@ -1,8 +1,12 @@
 # Installer le site ailleurs que sur GitHub
 
-Le site est un simple dossier de 7 fichiers. Il marche chez n'importe quel hébergeur, sans base de données et sans logiciel à installer.
+Le site est un simple dossier de 10 fichiers. Il marche chez n'importe quel hébergeur, sans base de données et sans logiciel à installer.
 
 Vérifié le 23 décembre 2026 : copie propre du projet, construction en une commande, puis site ouvert sous une autre adresse avec GitHub bloqué.
+
+## Avant de vendre quoi que ce soit : le nom
+
+Free vend un forfait mobile « Free Max » et MAX JEUNE appartient à la SNCF. Vérifie le nom Freemax à l'INPI avant d'acheter un domaine ou de faire de la publicité.
 
 ## Avant de partir : un nom de domaine
 
@@ -14,6 +18,8 @@ Achète un nom de domaine et branche-le sur le site actuel. Le jour du déménag
 - **Depuis un ordinateur** : `python3 scripts/construire.py public`
 
 Dépose le contenu du dossier chez l'hébergeur, par glisser-déposer ou par FTP. C'est tout pour la page.
+
+Même sans mise à jour quotidienne, la page relit elle-même les places du jour à la SNCF. Il faut quand même refaire les données régulièrement : horaires, prix et mémoire des ouvertures.
 
 ## 2. Garder les places à jour chaque matin
 

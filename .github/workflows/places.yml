@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["scripts/**", "tests/**", "moteur.js", "config.js", "index.html", ".github/workflows/places.yml"]
+    paths: ["scripts/**", "tests/**", "moteur.js", "page.js", "config.js", "index.html", ".github/workflows/places.yml"]
 permissions:
   contents: write
 concurrency: places

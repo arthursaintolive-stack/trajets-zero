@@ -233,7 +233,8 @@ def main(sortie, historique, local=None, publie=None):
     ecrire("trains.json", {
         "maj": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"), "releve": releve, "heure": heure, "dates": dates,
         "gares": [[*infos[u], int(u in max_uic), u] for u in ordre], "trajets": [t[1:] for t in trajets.values()],
-        "trains": sortie_trains, "pieds": pieds, "vagues": []})
+        "trains": sortie_trains, "pieds": pieds, "vagues": [],
+        "codes": {c: gares[u] for c, u in sorted(code.items()) if u in gares}})  # codes SNCF, pour relire les places à la source
     ecrire("rejeu.json", memoire)
     ecrire("ter.json", {
         "suites": [list(s) for s in suites], "profils": [list(p) for p in profils],

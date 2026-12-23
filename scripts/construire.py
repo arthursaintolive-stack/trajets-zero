@@ -10,7 +10,7 @@ RACINE = os.path.dirname(ICI)
 sys.path.insert(0, ICI)
 import maj
 
-PAGE = ["index.html", "moteur.js", "config.js", "icone.png"]
+PAGE = ["index.html", "page.js", "moteur.js", "config.js", "icone.png", "archivo.woff2", "archivo-licence.txt"]
 DONNEES = ["trains.json", "ter.json", "rejeu.json"]
 
 
