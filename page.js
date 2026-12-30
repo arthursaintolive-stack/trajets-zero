@@ -162,7 +162,7 @@ function plan(r, q, g, paye) {
   const t0 = (v || pay)?.t0 ?? 600, H = horaires(q, g?.matins || 3, t0), lim = limite(q.date, t0), n = plans.push(H) - 1;
   const vois = H.filter(x => x[2].startsWith('Regarder')).slice(0, 3).map(([d, m]) => `${rel(d)} à ${hm(m)}`);
   const L = [
-    ['Réserve maintenant', libres.length ? `${maj(liste(libres.map(l => `le train ${l.num} ${l.de} → ${l.a} (${h(l.t0)})`)))} à 0 €. L’annulation est gratuite.` : 'Rien n’est encore à 0 € sur ce trajet.'],
+    ['Réserve maintenant', libres.length ? `${maj(liste(libres.map(l => `le train ${E(l.num)} ${E(l.de)} → ${E(l.a)} (${h(l.t0)})`)))} à 0 €. L’annulation est gratuite.` : 'Rien n’est encore à 0 € sur ce trajet.'],
     ['Surveille', g ? `${chance(g.chance).includes('%') ? chance(g.chance) + ' de chances' : maj(chance(g.chance))} que le reste s’ouvre à 0 €.${vois.length ? ` Regarde ${liste(vois)}.` : ''}` : 'Peu de chances de 0 € sur ce trajet.'],
     ['Ta limite', `${maj(rel(lim[0]))} à ${hm(lim[1])} : si rien n’est à 0 €, prends ${pay ? `le billet à ≈ ${pay.prix} €` : 'le billet le moins cher sur SNCF Connect'}.`]];
   return `<section class="plan"><h3>Le plan</h3><ol>${L.map(([t, x]) => `<li><b>${t}</b><span>${x}</span></li>`).join('')}</ol>${H.length ? `<button type="button" class="bt" data-plan="${n}">Ajouter ces heures à mon agenda</button>` : ''}</section>`;
