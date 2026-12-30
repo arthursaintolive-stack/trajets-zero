@@ -14,7 +14,7 @@ let V = [], DATES = [], cartes = [], attentes = [], lance = 0, montre = false, d
 
 // ---------- Dialogue avec le moteur ----------
 let appel, numero = 0;
-const attendus = new Map(), charge = n => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = n + '?v=13'; s.onload = ok; s.onerror = ko; document.head.append(s); });
+const attendus = new Map(), charge = n => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = n + '?v=14'; s.onload = ok; s.onerror = ko; document.head.append(s); });
 try {
   const w = new Worker('travail.js?v=13');
   w.onmessage = ({ data: d }) => { const x = attendus.get(d.id); attendus.delete(d.id); if (x) 'erreur' in d ? x.ko(d.erreur) : x.ok(d.ok); };
@@ -128,8 +128,8 @@ const chance = p => p >= .9 ? '9 chances sur 10' : Math.max(5, Math.round(p * 20
 // Quand regarder : les derniers matins avant le départ (3 fin 2026, le moteur l'adapte). La veille au soir en plus, si le train part avant la mise à jour du matin.
 function quand(o, d) {
   const tot = o.voyages[0].v.legs.some(l => l.etat === 'ferme' && l.jour === d && l.t0 % 1440 < 480), debut = [plus(1 - (o.matins || 3), d), plus(1)].sort()[1];
-  if (d === plus(1)) return `Regarde SNCF Connect ce soir après 17 h${tot ? ' : le train part tôt demain' : ', puis reviens ici demain dès 7 h'}.`;
-  return `Reviens ici ${debut === d ? 'le matin du départ' : 'chaque matin'} dès 7 h${debut === d ? '' : `, à partir du ${jour(debut)}`}.${tot ? ' Le train part tôt : regarde aussi SNCF Connect la veille après 17 h.' : ''}`;
+  if (d === plus(1)) return `Regarde SNCF Connect ce soir après 17 h${tot ? ' : le train part tôt demain' : ', puis reviens ici demain dès 6 h 45'}.`;
+  return `Reviens ici ${debut === d ? 'le matin du départ' : 'chaque matin'} dès 6 h 45${debut === d ? '' : `, à partir du ${jour(debut)}`}.${tot ? ' Le train part tôt : regarde aussi SNCF Connect la veille après 17 h.' : ''}`;
 }
 const palier = m => HEURES.find(x => x * 60 >= m) || 72;
 function piste(o, q) {
@@ -139,10 +139,34 @@ function piste(o, q) {
   if (o.type === 'budget') { const b = Math.ceil(v.prix / 5) * 5; return L(`Mets un budget de ${b} €`, `${dur(v.t1 - v.t0)}${par(v)}${nuit(v)}`, `≈ ${v.prix} €`, `data-b="${b}"`); }
   if (o.type === 'court') { const t = palier(v.t1 - v.t0), n = v.legs.length - 1; return L(`Accepte ${[o.temps ? `${t} h de trajet` : '', o.trains ? `${n} ${pl(n, 'changement')}` : ''].filter(Boolean).join(' et ')}`, `C’est le minimum : ${dur(v.t1 - v.t0)}${par(v)}.`, '', `${o.temps ? `data-t="${t}"` : ''} ${o.trains ? `data-c="${n}"` : ''}`); }
   if (o.type === 'ouigo') { const l = v.legs.find(l => l.etat === 'ouigo'); return `<li class="bloc"><div class="titre"><span>Vérifie le OUIGO de ${h(l.t0)}</span><span>0 € ?</span></div><p>${dur(v.t1 - v.t0)}${par(v)}${nuit(v)}. Les places MAX des OUIGO ne sont pas publiées : s’il s’affiche à 0 €, réserve tout de suite.</p>${v.legs.length > 1 ? '' : sncf(l, 'Regarder sur SNCF Connect')}${v.legs.length > 1 ? replie(`<div class="offres">${offre(v, true, 'guetter')}</div>`, 'Voir le trajet') : ''}</li>`; }
-  const n = attentes.push({ ...q, matins: o.matins || 3 }) - 1, x = o.voyages[0].v, reste = o.gare ? (o.sens === 'arrivee' ? ` Il reste environ ${o.km} km jusqu’à ${E(q.vers)} : TER à ${o.prix} € environ, ou covoiturage.` : ` ${E(o.gare)} est à environ ${o.km} km de ${E(q.de)} : TER à ${o.prix} € environ, ou covoiturage.`) : '';
+  const x = o.voyages[0].v, n = attentes.push({ ...q, matins: o.matins || 3, t0: x.t0 }) - 1, reste = o.gare ? (o.sens === 'arrivee' ? ` Il reste environ ${o.km} km jusqu’à ${E(q.vers)} : TER à ${o.prix} € environ, ou covoiturage.` : ` ${E(o.gare)} est à environ ${o.km} km de ${E(q.de)} : TER à ${o.prix} € environ, ou covoiturage.`) : '';
   return `<li class="bloc"><div class="titre"><span>${o.gare ? (o.sens === 'arrivee' ? `Vise ${E(o.gare)}` : `Pars de ${E(o.gare)}`) : 'Guette une place à 0 €'}</span><span>${chance(o.chance)}</span></div><p>${quand(o, q.date)}${reste}${o.ouigo ? ' Vérifie d’abord le OUIGO : sans place MAX, ça ne marchera pas.' : ''}${x.legs.some(l => l.etat === 'libre') ? ' Réserve déjà la partie à 0 €, l’annulation est gratuite.' : ''}</p><button type="button" class="bt" data-a="${n}">Me rappeler de regarder</button>${replie(`<div class="offres">${offre(x, true, 'guetter')}</div>`, 'Voir le trajet')}</li>`;
 }
 const replie = (c, t) => `<button type="button" class="lien" aria-expanded="false" data-v>${t}</button><div class="plus"><div>${c}</div></div>`;
+
+
+// ---------- Le plan : quoi réserver, quoi surveiller, quand payer ----------
+const MATIN = 405; // 6 h 45 : la SNCF publie ses places vers 6 h 30
+const rel = d => d === plus(0) ? 'aujourd’hui' : d === plus(1) ? 'demain' : le(d), hm = m => h(m).replace(/^0/, '').replace(':', ' h ').replace(' h 00', ' h');
+// Heure limite pour décider de payer : le matin du départ si le train part l'après-midi, sinon la veille au soir.
+const limite = (d, t0) => t0 % 1440 >= 780 ? [d, Math.min(690, t0 % 1440 - 150)] : [plus(-1, d), 1080];
+function horaires(q, matins, t0) {
+  const now = new Date(), ici = iso(now), min = now.getHours() * 60 + now.getMinutes(), d = q.date, L = [];
+  for (let i = matins - 1; i >= 0; i--) L.push([plus(-i, d), MATIN, 'Regarder les places à 0 €', 'Nouvelles places SNCF du jour.']);
+  L.push([plus(-1, d), 990, 'Confirmer mes billets à 0 €', 'Avant 17 h, sinon la SNCF les annule.'], [plus(-1, d), 1025, 'Regarder les places à 0 €', 'Places rendues par ceux qui n’ont pas confirmé à 17 h.'], [...limite(d, t0), 'Décider : payer ou pas', 'Si toujours rien à 0 €, prends le billet payant le moins cher.']);
+  return L.filter(([j, m]) => j > ici || (j === ici && m > min)).sort((x, y) => x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]).map(([j, m, t, x]) => [j, m, `${t} : ${q.de} - ${q.vers}`, `${x} Départ ${le(d)}.`]);
+}
+let plans = [];
+function plan(r, q, g, paye) {
+  const v = g && g.voyages[0].v, libres = v ? v.legs.filter(l => l.etat === 'libre') : [], pay = paye[0] || r.pistes.find(x => x.type === 'budget')?.v;
+  const t0 = (v || pay)?.t0 ?? 600, H = horaires(q, g?.matins || 3, t0), lim = limite(q.date, t0), n = plans.push(H) - 1;
+  const vois = H.filter(x => x[2].startsWith('Regarder')).slice(0, 3).map(([d, m]) => `${rel(d)} à ${hm(m)}`);
+  const L = [
+    ['Réserve maintenant', libres.length ? `${maj(liste(libres.map(l => `le train ${l.num} ${l.de} → ${l.a} (${h(l.t0)})`)))} à 0 €. L’annulation est gratuite.` : 'Rien n’est encore à 0 € sur ce trajet.'],
+    ['Surveille', g ? `${chance(g.chance).includes('%') ? chance(g.chance) + ' de chances' : maj(chance(g.chance))} que le reste s’ouvre à 0 €.${vois.length ? ` Regarde ${liste(vois)}.` : ''}` : 'Peu de chances de 0 € sur ce trajet.'],
+    ['Ta limite', `${maj(rel(lim[0]))} à ${hm(lim[1])} : si rien n’est à 0 €, prends ${pay ? `le billet à ≈ ${pay.prix} €` : 'le billet le moins cher sur SNCF Connect'}.`]];
+  return `<section class="plan"><h3>Le plan</h3><ol>${L.map(([t, x]) => `<li><b>${t}</b><span>${x}</span></li>`).join('')}</ol>${H.length ? `<button type="button" class="bt" data-plan="${n}">Ajouter ces heures à mon agenda</button>` : ''}</section>`;
+}
 
 // ---------- Résultats ----------
 const dit = (t, s = '') => { $('rt').textContent = colle(t); $('rs').textContent = colle(s); };
@@ -156,7 +180,7 @@ function resultats(r, q) {
   else if (g && g.chance >= .5) dit(`${chance(g.chance)} d’être à 0 €`.replace(/^(\d+ %)/, '$1 de chances'), `${ici} Les places ne sont pas encore ouvertes.`);
   else dit('Pas encore à 0 €', `${ici} Voici quoi faire.`);
   const n = z.length > 3 ? 3 : z.length;
-  let x = `<div class="jours" role="group" aria-label="Autres jours de départ">${r.jours.filter(j => j.date >= plus(0)).map(j => `<button type="button" data-d="${j.date}"${j.date === q.date ? ' aria-current="date"' : ''}>${j.date.slice(8) === '01' ? jour(j.date, { month: 'short' }) : jour(j.date, { weekday: 'short' })}<b>${+j.date.slice(8)}</b><em${j.duree ? ' class="zero"' : ''} data-j="${j.date}">${j.duree ? '0 €' : ''}</em></button>`).join('')}</div>`;
+  let x = (!z.length && (g || paye.length || r.pistes.some(o => o.type === 'budget')) ? plan(r, q, g, paye) : '') + `<div class="jours" role="group" aria-label="Autres jours de départ">${r.jours.filter(j => j.date >= plus(0)).map(j => `<button type="button" data-d="${j.date}"${j.date === q.date ? ' aria-current="date"' : ''}>${j.date.slice(8) === '01' ? jour(j.date, { month: 'short' }) : jour(j.date, { weekday: 'short' })}<b>${+j.date.slice(8)}</b><em${j.duree ? ' class="zero"' : ''} data-j="${j.date}">${j.duree ? '0 €' : ''}</em></button>`).join('')}</div>`;
   if (r.offres.length) x += `<div class="offres">${[...z.slice(0, n), ...paye].map(v => offre(v, r.offres.length === 1)).join('')}</div>`;
   if (z.length > n) x += replie(`<div class="offres">${z.slice(n, 14).map(v => offre(v)).join('')}</div>`, `${z.length - n} ${pl(z.length - n, 'autre')} ${pl(z.length - n, 'trajet')} à 0 €`);
   if (P.length) x += `<h3>${z.length ? 'Pour gagner du temps' : paye.length ? 'Pour payer moins, ou rien' : 'Quoi faire'}</h3><ul class="pistes">${P.map(o => piste(o, q)).join('')}</ul>`;
@@ -191,7 +215,7 @@ async function cherche(defile) {
     dit('La recherche a échoué', 'Recharge la page et réessaie.'); return met('');
   }
   if (n !== lance) return;
-  M.classList.remove('vieux'); cartes = []; attentes = [];
+  M.classList.remove('vieux'); cartes = []; attentes = []; plans = [];
   if (r.tropTot) { dit('Trop tôt pour cette date', `Les places MAX ouvrent ${r.horizon} jours avant. Reviens ${le(plus(-r.horizon, q.date))}.`); return met(''); }
   if (r.identiques) { dit('Départ et arrivée identiques', 'Choisis deux villes différentes.'); return met(''); }
   if (r.partout) {
@@ -219,8 +243,8 @@ function rappel(v) {
     ev.push([j, m, `Demain ${h(l.t0)} : ${l.de} - ${L[L.length - 1].a}`, `Confirme tes billets à 0 € avant 17 h, sinon ils sont annulés. ${L.map(x => `${h(x.t0)} ${x.de} - ${x.a} ${h(x.t1)}, train ${x.num}`).join('. ')}`]); }
   agenda(ev, 'freemax-rappel.ics');
 }
-// Les derniers matins avant le départ à 7 h, et la veille après 17 h.
-const guetter = q => agenda([...Array.from({ length: q.matins }, (_, i) => [q.matins - 1 - i, 420]), [1, 1025]].sort((x, y) => y[0] - x[0] || x[1] - y[1]).map(([j, m]) => [plus(-j, q.date), m]).filter(([d, m]) => d > plus(0) || (d === plus(0) && m > new Date().getHours() * 60 + new Date().getMinutes())).map(([d, m]) => [d, m, `Chercher une place à 0 € : ${q.de} - ${q.vers}`, `Départ ${le(q.date)}. ${m > 1000 ? 'Regarde SNCF Connect.' : `Regarde ${location.href.split('#')[0]}`}`]), 'freemax-places.ics');
+// Les derniers matins avant le départ, la veille à 16 h 30 et 17 h 05, et l'heure limite pour payer.
+const guetter = q => agenda(horaires(q, q.matins, q.t0), 'freemax-places.ics');
 let minuterie;
 function bulle(t) { $('bulle').textContent = colle(t); $('bulle').hidden = false; clearTimeout(minuterie); minuterie = setTimeout(() => { $('bulle').hidden = true; }, 5000); }
 
@@ -236,6 +260,7 @@ document.addEventListener('click', e => {
   if ('o' in t || 'v' in t) { const o = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(o)); b.nextElementSibling.classList.toggle('ouvert', o); return; }
   if (t.r != null) return rappel(cartes[t.r]);
   if (t.a != null) return guetter(attentes[t.a]);
+  if (t.plan != null) return agenda(plans[t.plan], 'freemax-plan.ics');
   if (t.d) { date(t.d); garde(); cherche(); if (b.classList.contains('piste')) haut(); return; }
   if (t.t || t.c || t.b) { if (t.t) regle('temps', +t.t, true); if (t.c) regle('chgt', +t.c, true); if (t.b) regle('budget', +t.b, true); return haut(); }
   if (t.ville) { $(t.ville).value = t.n; cherche(); return haut(); }
