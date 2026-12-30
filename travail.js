@@ -38,6 +38,8 @@ const Travail = (() => {
   // Gares d'une saisie, ou propositions d'orthographe.
   const lieu = n => { const g = M.gares(n); if (!g.length) throw { inconnu: n, proches: M.proches(n) }; return g; };
 
+  // Heure d'arrivée au plus tard : date et minutes, converties en minutes depuis le premier jour des données.
+  const avec = b => { if (!b || !b.arrivee) return b; const k = M.dates.indexOf(b.arrivee.date); return { ...b, fin: k >= 0 ? k * 1440 + b.arrivee.min : b.arrivee.date < M.dates[0] ? -1 : null }; };
   const actions = {
     async debut() { await (pret ||= ouvre()); return { releve: M.releve, heure: M.heure, dates: M.dates, villes: M.villes() }; },
     cherche({ de, vers, date, besoin }) {
@@ -46,7 +48,7 @@ const Travail = (() => {
       if (!vers) return { partout: M.partout(a, date, besoin).map(x => ({ nom: court(x.nom), trains: x.trains, duree: x.duree })) };
       const b = lieu(vers);
       if (a.some(i => b.includes(i))) return { identiques: true };
-      const r = M.cherche(a, b, date, besoin);
+      const r = M.cherche(a, b, date, avec(besoin));
       return {
         ref: r.ref, valeur: r.valeur, offres: r.offres.map(trajet),
         pistes: r.pistes.map(({ type, v, voyages, gare, ...x }) => ({ type, ...x, v: trajet(v), gare: gare === undefined ? null : nom(gare), voyages: voyages ? voyages.map(y => ({ part: y.part, v: trajet(y.v) })) : null })),
@@ -54,11 +56,11 @@ const Travail = (() => {
       };
     },
     // Chance d'avoir un trajet à 0 € un autre jour : demandé jour par jour, après l'affichage du reste.
-    chance({ de, vers, date, besoin }) { const c = M.espoir(M.gares(de), M.gares(vers), M.dates.indexOf(date), besoin); return c && c.chance; },
+    chance({ de, vers, date, besoin }) { const c = M.espoir(M.gares(de), M.gares(vers), M.dates.indexOf(date), avec(besoin)); return c && c.chance; },
   };
   return async m => { await (pret ||= ouvre()); return actions[m.quoi](m); };
 })();
 if (typeof importScripts === 'function') {
-  importScripts('config.js?v=13', 'moteur.js?v=13');
+  importScripts('config.js?v=15', 'moteur.js?v=15');
   onmessage = async e => { let r; try { r = { ok: await Travail(e.data) }; } catch (x) { r = { erreur: x && x.inconnu ? x : { message: String(x) } }; } postMessage({ id: e.data.id, ...r }); };
 }

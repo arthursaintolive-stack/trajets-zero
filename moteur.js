@@ -363,7 +363,7 @@ function Moteur(p, horloge) {
   function chances(a, b, jour, o = {}, ouigo = false) {
     if (!mem || jour < 1 || jour >= dates.length) return null;
     const temps = Math.min(o.temps || J, TEMPS_MAX), K = o.trains || TRAINS_MAX, horizon = temps <= J ? J : temps <= 2 * J ? 2 * J : 3 * J, k = Math.min(jour, 14);
-    const dans = e => e.t - e.s <= temps && e.k <= K, R = rejoue(a, b, jour, horizon, ouigo);
+    const dans = e => e.t - e.s <= temps && e.k <= K && (o.fin == null || e.t <= o.fin), R = rejoue(a, b, jour, horizon, ouigo);
     if (!R.some(x => x.E.some(dans))) return null;
     const forte = mem.forte(iso(jour)), sem = semaine(jour), th = tension(k);
     const obs = mem.jours.map((x, e) => ({ e, E: R[e].E.filter(dans), age: -x.i, pareil: x.forte === forte, poids: parente(sem, x.sem) }));
@@ -430,32 +430,32 @@ function Moteur(p, horloge) {
   function cherche(a, b, date, h = {}) {
     const jour = dates.indexOf(date), r = { jour, offres: [], pistes: [], valeur: null, ref: null };
     if (jour < 0) return r;
-    const o = limites(jour, h), budget = h.budget || 0, dans = v => duree(v) <= o.temps && v.legs.length <= o.trains;
+    const o = { ...limites(jour, h), fin: h.fin ?? null }, budget = h.budget || 0, ok = v => o.fin == null || v.t1 <= o.fin, dans = v => duree(v) <= o.temps && v.legs.length <= o.trains && ok(v);
     // Le plus rapide possible, tous trains confondus : sert de référence.
     const R = gratuits(suite(jour), a, b, { ...o, temps: J, trains: 4 }), ref = R.length ? Math.min(...R.map(e => e.t - e.s)) : null;
     r.ref = ref;
     const G0 = v => gene(v, ref || 0), tout = zero(a, b, { t0: o.t0, t1: o.t1 }), g = tout.filter(dans), P = r.pistes;
     r.offres = g.slice(0, 20);
     if (g.length) r.valeur = valeur(a, b, g[0]);
-    if (budget) r.offres.push(...marches(echelle(a, b, { ...o, budget }), g[0]));
+    if (budget) r.offres.push(...marches(echelle(a, b, { ...o, budget }).filter(ok), g[0]));
     // Un long trajet à 0 € peut souvent être amélioré : on cherche aussi des pistes.
     const acquis = g.length ? G0(g[0]) : null;
     if (acquis !== null && acquis < 45) return r;
     const mieux = v => acquis === null || G0(v) < acquis - 12;
 
     // Assouplir une limite : plus de temps, plus de changements.
-    const hors = tout.filter(v => !dans(v)), parTemps = hors.filter(v => v.legs.length <= o.trains), parTrains = hors.filter(v => duree(v) <= o.temps);
+    const hors = tout.filter(v => !dans(v) && ok(v)), parTemps = hors.filter(v => v.legs.length <= o.trains), parTrains = hors.filter(v => duree(v) <= o.temps);
     if (!g.length) for (const v of parTemps.length || parTrains.length ? [parTemps[0], parTrains[0]] : hors.slice(0, 1)) if (v) P.push({ type: 'limite', v, temps: duree(v) > o.temps, trains: v.legs.length > o.trains, cout: G0(v) + 6 });
     // Un autre jour.
-    const D = tri(calendrier(a, b, h).flatMap((x, i) => x.v && i !== jour && mieux(x.v) ? [{ ...x, cout: G0(x.v) + decalage(Math.min(Math.abs(i - jour), Math.abs(Math.floor(x.v.t1 / J) - jour) + .5)) }] : []), x => x.cout);
+    const D = tri(calendrier(a, b, h).flatMap((x, i) => x.v && i !== jour && ok(x.v) && mieux(x.v) ? [{ ...x, cout: G0(x.v) + decalage(Math.min(Math.abs(i - jour), Math.abs(Math.floor(x.v.t1 / J) - jour) + .5)) }] : []), x => x.cout);
     if (D.length) P.push({ type: 'date', ...D[0] });
     // Payer un peu : le moins cher, et le meilleur compromis entre prix et temps.
     let paye = [];
-    if (!g.length || !budget) for (const max of [20, 60, 200]) if (max > budget && !paye.length) paye = echelle(a, b, { ...o, budget: max }).filter(v => v.cout > Math.max(budget, .01) && mieux(v));
+    if (!g.length || !budget) for (const max of [20, 60, 200]) if (max > budget && !paye.length) paye = echelle(a, b, { ...o, budget: max }).filter(v => ok(v) && v.cout > Math.max(budget, .01) && mieux(v));
     const total = v => v.cout + G0(v), choix = tri(paye, total)[0];
     if (choix) { const v = paye[0]; if (v !== choix && v.cout < choix.cout * .7) P.push({ type: 'budget', v, cout: total(v) }); P.push({ type: 'budget', v: choix, cout: total(choix) }); }
     // Attendre qu'une place s'ouvre, au besoin avec un OUIGO à vérifier.
-    const oL = { temps: acquis === null ? o.temps : Math.min(o.temps, duree(g[0]) - 90), trains: o.trains };
+    const oL = { temps: acquis === null ? o.temps : Math.min(o.temps, duree(g[0]) - 90), trains: o.trains, fin: o.fin };
     const c = oL.temps > 0 ? espoir(a, b, jour, oL) : null;
     const echec = Math.min(130, ...P.map(x => x.cout)), p0 = c && c.voyages.length ? c.chance : 0;
     if (p0 >= .05) P.push({ type: 'guetter', ...c, cout: p0 * G0(c.voyages[0].v) + (1 - p0) * echec + 4 });
@@ -471,7 +471,7 @@ function Moteur(p, horloge) {
       if (L.length) P.push(tri(L, x => x.cout)[0]);
     }
     // OUIGO : peut-être gratuit, la vérification prend une minute.
-    const og = zeroOuigo(a, b, jour, o).filter(mieux)[0];
+    const og = zeroOuigo(a, b, jour, o).filter(v => ok(v) && mieux(v))[0];
     if (og && !(c && c.ouigo)) P.push({ type: 'ouigo', v: og, cout: .35 * G0(og) + .65 * echec + 1 });
     // Rien à aucun prix dans ces limites : ce qu'il faut accepter au minimum.
     if (!r.offres.length && !P.some(x => x.type !== 'date')) {
@@ -486,7 +486,7 @@ function Moteur(p, horloge) {
   }
   // Chance à 0 €, au besoin en comptant un OUIGO à vérifier (ses places ne sont pas publiées).
   function espoir(a, b, jour, h = {}) {
-    const o = { temps: h.temps, trains: h.trains }, c = chances(a, b, jour, o);
+    const o = { temps: h.temps, trains: h.trains, fin: h.fin }, c = chances(a, b, jour, o);
     if (c && c.chance >= .08) return c;
     const x = chances(a, b, jour, o, true);
     return x && x.chance >= .1 && x.voyages.length ? { ...x, ouigo: true } : c;

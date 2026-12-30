@@ -14,9 +14,9 @@ let V = [], DATES = [], cartes = [], attentes = [], lance = 0, montre = false, d
 
 // ---------- Dialogue avec le moteur ----------
 let appel, numero = 0;
-const attendus = new Map(), charge = n => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = n + '?v=14'; s.onload = ok; s.onerror = ko; document.head.append(s); });
+const attendus = new Map(), charge = n => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = n + '?v=15'; s.onload = ok; s.onerror = ko; document.head.append(s); });
 try {
-  const w = new Worker('travail.js?v=13');
+  const w = new Worker('travail.js?v=15');
   w.onmessage = ({ data: d }) => { const x = attendus.get(d.id); attendus.delete(d.id); if (x) 'erreur' in d ? x.ko(d.erreur) : x.ok(d.ok); };
   w.onerror = () => { for (const x of attendus.values()) x.ko({ message: 'moteur' }); attendus.clear(); };
   appel = m => new Promise((ok, ko) => { const id = ++numero; attendus.set(id, { ok, ko }); w.postMessage({ ...m, id }); });
@@ -24,7 +24,12 @@ try {
   const la = (async () => { for (const n of ['config.js', 'moteur.js', 'travail.js']) await charge(n); })();
   appel = async m => { await la; await new Promise(r => setTimeout(r, 30)); return Travail(m); };
 }
-const besoin = () => ({ budget: B.budget, temps: B.temps * 60, trains: B.chgt + 1 });
+// Heure d'arrivée au plus tard (facultative) : elle allonge le temps permis jusqu'à cette heure, nuits en route comprises.
+const besoin = () => {
+  const b = { budget: B.budget, temps: B.temps * 60, trains: B.chgt + 1 }, v = $('arr').value, d0 = $('date').value;
+  if (v && v.slice(0, 10) >= d0) { const d = v.slice(0, 10), m = +v.slice(11, 13) * 60 + +v.slice(14, 16); b.arrivee = { date: d, min: m }; b.temps = Math.max(b.temps, Math.min(4320, Math.round((Date.parse(d + 'T12:00') - Date.parse(d0 + 'T12:00')) / 6e4) + m)); }
+  return b;
+};
 
 // ---------- Le train : budget, temps, changements ----------
 function peint() {
@@ -89,7 +94,7 @@ const date = d => { $('date').value = d; $('date-t').textContent = d === plus(0)
 $('date').addEventListener('change', e => { if (!e.target.value) return date(plus(1)); date(e.target.value); garde(); if (montre) cherche(); });
 $('date').addEventListener('click', e => { try { e.target.showPicker(); } catch {} });
 $('inverse').addEventListener('click', () => { [$('de').value, $('vers').value] = [$('vers').value, $('de').value]; garde(); if (montre && $('de').value) cherche(); });
-const garde = () => { try { localStorage.setItem(KEY, JSON.stringify({ de: $('de').value, vers: $('vers').value, date: $('date').value, ...B })); } catch {} };
+const garde = () => { try { localStorage.setItem(KEY, JSON.stringify({ de: $('de').value, vers: $('vers').value, date: $('date').value, arr: $('arr').value, ...B })); } catch {} };
 
 // ---------- Un trajet ----------
 // SNCF Connect n'accepte pas de lien avec le trajet : on copie la recherche, puis on ouvre la page de réservation.
@@ -172,7 +177,7 @@ function plan(r, q, g, paye) {
 const dit = (t, s = '') => { $('rt').textContent = colle(t); $('rs').textContent = colle(s); };
 const met = x => { $('res').innerHTML = colle(x); };
 function resultats(r, q) {
-  const z = r.offres.filter(v => !v.prix), paye = r.offres.filter(v => v.prix), g = r.pistes.find(x => x.type === 'guetter' && !x.gare), P = r.pistes.slice(0, 4), ici = `${q.de} – ${q.vers}, ${jour(q.date)}.`;
+  const A = q.besoin.arrivee, z = r.offres.filter(v => !v.prix), paye = r.offres.filter(v => v.prix), g = r.pistes.find(x => x.type === 'guetter' && !x.gare), P = r.pistes.slice(0, 4), ici = `${q.de} – ${q.vers}, ${jour(q.date)}${A ? `, arrivée avant ${A.date === q.date ? '' : court(A.date) + ' '}${hm(A.min)}` : ''}.`;
   if (z.length) dit(`0 € en ${dur(z[0].t1 - z[0].t0)}`, `${ici}${r.valeur ? ` Au lieu de ${de(r.valeur)}.` : ''}`);
   else if (paye.length) dit(`À partir de ${paye[0].prix} €`, `${ici} Pas de trajet à 0 € pour l’instant.`);
   else if (P[0] && P[0].type === 'court') dit(q.besoin.trains === 1 ? 'Aucun train direct' : 'Impossible dans ces limites', `${ici} Voici ce qu’il faut accepter.`);
@@ -249,6 +254,7 @@ let minuterie;
 function bulle(t) { $('bulle').textContent = colle(t); $('bulle').hidden = false; clearTimeout(minuterie); minuterie = setTimeout(() => { $('bulle').hidden = true; }, 5000); }
 
 // ---------- Actions ----------
+$('arr').addEventListener('change', () => { garde(); if (montre) cherche(); });
 $('f').addEventListener('submit', e => { e.preventDefault(); ferme(); ouvre(null); document.activeElement?.blur(); cherche(true); });
 document.addEventListener('click', e => {
   const s = e.target.closest('a[data-q]');
@@ -271,7 +277,7 @@ document.addEventListener('click', e => {
 (async () => {
   let l = {}; try { l = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
   for (const k in B) if (Number.isFinite(l[k])) B[k] = l[k];
-  $('date').min = plus(0); $('de').value = l.de || ''; $('vers').value = l.vers || ''; date(l.date >= plus(0) ? l.date : plus(1)); peint(); ouvre(null);
+  $('date').min = plus(0); $('de').value = l.de || ''; $('vers').value = l.vers || ''; date(l.date >= plus(0) ? l.date : plus(1)); $('arr').value = l.arr && l.arr.slice(0, 10) >= plus(0) ? l.arr : ''; peint(); ouvre(null);
   try { $('indice').hidden = !!localStorage.getItem(KEY + '-vu'); } catch {}
   if (l.de) cherche(); // on reprend la dernière recherche
   try {
