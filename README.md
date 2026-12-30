@@ -3,7 +3,7 @@
 Voyage gratuitement avec TGV Max (abonnement MAX JEUNE), même au prix de gros détours. Quand il n'y a rien à 0 €, Freemax dit quoi faire.
 
 Site : https://arthursaintolive-stack.github.io/trajets-zero/
-Installer le site ailleurs que sur GitHub : [TRANSFERT.md](TRANSFERT.md)
+Mettre le site ailleurs que sur GitHub Pages (Cloudflare Pages, depuis un iPhone) : [TRANSFERT.md](TRANSFERT.md)
 
 ## Les trois réglages
 
@@ -20,7 +20,8 @@ Ce sont les fenêtres du train, en haut de la page. Les résultats se mettent à
 - **Gros détours** : il suit tous les trains à 0 € sur plusieurs jours et garde, dans chaque gare, le meilleur départ possible. Attendre longtemps, dormir en route ou repartir en arrière est permis.
 - **Petits prix** : la même recherche avec tous les trains et tous les TER, pour payer le moins possible.
 - **Chances** : s'il n'y a encore rien à 0 €, il rejoue sur ce trajet les places vraiment ouvertes ces dernières semaines, dans les limites choisies. Les jours semblables et récents comptent plus.
-- **Quoi faire** : guetter une place, changer de jour, accepter plus de temps ou un changement de plus, payer un peu, vérifier un OUIGO, viser une gare voisine. Au plus quatre pistes, la meilleure d'abord.
+- **Le plan** : sans trajet entier à 0 €, trois lignes : le train à réserver tout de suite, celui à surveiller et quand regarder, l'heure limite pour acheter le reste. Les heures s'ajoutent à l'agenda.
+- **Autres pistes** : guetter une place, changer de jour, accepter plus de temps ou un changement de plus, payer un peu, vérifier un OUIGO, viser une gare voisine. Au plus quatre pistes, la meilleure d'abord.
 - **Règles MAX** : 6 réservations au plus, jamais deux billets à 0 € dans le même train, un seul départ à 0 € par jour depuis une même ville.
 
 ## Résultats mesurés
@@ -49,14 +50,16 @@ Pour refaire la première mesure : `node tests/mesure.js public 60`
 
 - `index.html`, `page.js` : la page et ce qu'elle affiche
 - `moteur.js` : la recherche, faite dans le navigateur ; `travail.js` la fait tourner à l'écart de la page, qui reste fluide
-- `config.js` : l'adresse des données
+- `config.js` : où lire les données (la branche `data` du dépôt GitHub, quel que soit l'hébergeur)
 - `nunito-sans.woff2` : police libre (licence OFL, `nunito-sans-licence.txt`), utilisée quand l'appareil n'a pas Avenir, la police de la SNCF. Avenir est payante : ne pas l'ajouter au dossier sans licence.
-- `icone.png` : le logo, pour l'écran d'accueil et l'onglet. Le logo de la page est dessiné dans `index.html`.
+- `icone.png` : le logo, pour l'écran d'accueil et l'onglet ; `og.png` : l'aperçu quand on partage le lien. Le logo de la page est dessiné dans `index.html`.
+- `sitemap.xml`, `robots.txt` : pour Google ; `_headers` : en-têtes de sécurité, lus par Cloudflare Pages et Netlify
 - `scripts/construire.py` : construit le site complet dans un dossier, en une commande
+- `scripts/adresse.py` : change l'adresse officielle du site partout où elle est écrite (aussi depuis l'onglet Actions : « Changer l'adresse du site »)
 - `scripts/maj.py`, `scripts/archive.py`, `scripts/rejeu.py` : relevé quotidien, archive du jour, mémoire des ouvertures
 - `scripts/calendrier.py` : vacances scolaires, jours fériés et ponts, calculés chaque jour
 - `tests/controle.js` : 140 recherches au hasard avant chaque publication ; si un trajet est faux, rien n'est publié
-- `.github/workflows/places.yml` : lance le tout chaque matin
+- `.github/workflows/places.yml` : lance le tout chaque matin ; `adresse.yml` : changement d'adresse, à la main
 
 Les données du jour sont dans la branche `data`, les relevés passés (150 jours) dans la branche `historique`.
 

@@ -1,0 +1,37 @@
+name: Changer l'adresse du site
+# À lancer à la main (onglet Actions, Run workflow), seulement quand le site marche déjà à la nouvelle adresse.
+# Remplace l'adresse dans index.html, sitemap.xml, robots.txt et README.md, puis publie sur main.
+# Ensuite, l'ancienne adresse GitHub Pages renvoie les visiteurs vers la nouvelle.
+on:
+  workflow_dispatch:
+    inputs:
+      adresse:
+        description: "Nouvelle adresse du site, par exemple https://freemax.pages.dev/"
+        required: true
+        type: string
+permissions:
+  contents: write  # publier le changement sur main
+  pages: write     # remettre GitHub Pages à jour tout de suite
+concurrency: adresse
+# Aucune action extérieure : seulement git, Python et l'outil gh, déjà présents sur les machines de GitHub.
+jobs:
+  adresse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ADRESSE: ${{ inputs.adresse }}
+    steps:
+      - name: Récupère le code
+        run: |
+          git init -q . && git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git fetch -q --depth 1 origin main && git checkout -q -B main FETCH_HEAD
+      - name: Change l'adresse
+        run: python3 scripts/adresse.py "$ADRESSE"
+      - name: Publie
+        run: |
+          if git diff --quiet; then echo "Rien à changer."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qam "Adresse du site : $ADRESSE"
+          git push -q origin main
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent || echo "GitHub Pages se mettra à jour au prochain changement."
